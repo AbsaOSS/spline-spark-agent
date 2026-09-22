@@ -32,6 +32,7 @@
     <properties>
         <docker.imageName>spline-spark-agent</docker.imageName>
         <delta.artifactId>delta-core_${scala.binary.version}</delta.artifactId>
+        <spark-bigquery.version>0.22.1</spark-bigquery.version>
     </properties>
 
     <dependencies>
@@ -76,7 +77,7 @@
         <dependency>
             <groupId>com.google.cloud.spark</groupId>
             <artifactId>spark-bigquery-with-dependencies_${scala.binary.version}</artifactId>
-            <version>0.22.1</version>
+            <version>${spark-bigquery.version}</version>
             <scope>runtime</scope>
         </dependency>
         <dependency>
@@ -135,6 +136,15 @@
     </build>
 
     <profiles>
+
+        <profile>
+            <id>scala-2.13</id>
+            <properties>
+                <!-- 0.27.0 is the oldest Spark BigQuery connector published for Scala 2.13 -->
+                <spark-bigquery.version>0.27.0</spark-bigquery.version>
+            </properties>
+        </profile>
+
         <profile>
             <id>google</id>
             <!-- the profile is required to run `BigQueryExample` -->

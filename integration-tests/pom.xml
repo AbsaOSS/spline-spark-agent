@@ -185,6 +185,14 @@
     </dependencies>
 
     <profiles>
+
+        <profile>
+            <id>scala-2.13</id>
+            <properties>
+                <elasticsearch.spark.sufix>30</elasticsearch.spark.sufix>
+            </properties>
+        </profile>
+
         <profile>
             <id>spark-2.2</id>
             <properties>

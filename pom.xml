@@ -664,6 +664,17 @@
                 <scala.binary.version>2.12</scala.binary.version>
                 <scala.version>${scala_2.12.version}</scala.version>
                 <graph-core.version>${graph-core_2.12.version}</graph-core.version>
+                <spark-xml.version>${spark-xml_2.12.version}</spark-xml.version>
+                <mongo-spark-connector.version>${mongo-spark-connector_2.12.version}</mongo-spark-connector.version>
+                <scalaj-http.version>${scalaj-http_2.12.version}</scalaj-http.version>
+
+                <!-- Default Spark stack for Scala 2.12 (mirrors the `spark-2.4` profile) -->
+
+                <spark.version>${spark-24.version}</spark.version>
+                <delta.version>${delta-2x.version}</delta.version>
+                <guava.version>${guava-2x.version}</guava.version>
+                <spark-excel.version>${spark-excel-2x.version}</spark-excel.version>
+                <cassandra-connector.version>${cassandra-connector-24.version}</cassandra-connector.version>
             </properties>
             <modules>
                 <module>bundle-2.4</module>
@@ -682,6 +693,23 @@
                 <scala.binary.version>2.13</scala.binary.version>
                 <scala.version>${scala_2.13.version}</scala.version>
                 <graph-core.version>${graph-core_2.13.version}</graph-core.version>
+                <spark-xml.version>${spark-xml_2.13.version}</spark-xml.version>
+                <mongo-spark-connector.version>${mongo-spark-connector_2.13.version}</mongo-spark-connector.version>
+                <scalaj-http.version>${scalaj-http_2.13.version}</scalaj-http.version>
+
+                <!--
+                    Default Spark stack for Scala 2.13 (mirrors the `spark-3.2` profile).
+                    Spark 3.2 is the oldest Spark version that is published for Scala 2.13.
+                -->
+
+                <spark.version>${spark-32.version}</spark.version>
+                <delta.version>${delta-32.version}</delta.version>
+                <guava.version>${guava-3x.version}</guava.version>
+                <spark-excel.version>${spark-excel-32.version}</spark-excel.version>
+
+                <!-- deviates from the `spark-3.2` profile: 3.4.1 is the oldest one published for Scala 2.13 -->
+
+                <cassandra-connector.version>${cassandra-connector-34.version}</cassandra-connector.version>
             </properties>
             <modules>
                 <module>bundle-3.2</module>
