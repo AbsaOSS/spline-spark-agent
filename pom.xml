@@ -135,6 +135,13 @@
         <spark-excel-34.version>${spark-34.version}_0.20.4</spark-excel-34.version>
         <spark-excel-35.version>${spark-35.version}_0.20.4</spark-excel-35.version>
 
+        <!-- Scala Graph -->
+
+        <graph-core.version>${graph-core_2.12.version}</graph-core.version>
+        <graph-core_2.11.version>1.12.5</graph-core_2.11.version>
+        <graph-core_2.12.version>1.12.5</graph-core_2.12.version>
+        <graph-core_2.13.version>1.13.6</graph-core_2.13.version>
+
         <!-- Cross build properties -->
 
         <default.scala.binary.version>2.12</default.scala.binary.version>
@@ -571,6 +578,11 @@
                 <version>2.3.3</version>
             </dependency>
             <dependency>
+                <groupId>org.scala-graph</groupId>
+                <artifactId>graph-core_${scala.binary.version}</artifactId>
+                <version>${graph-core.version}</version>
+            </dependency>
+            <dependency>
                 <groupId>com.google.guava</groupId>
                 <artifactId>guava</artifactId>
                 <scope>test</scope>
@@ -637,6 +649,7 @@
             <properties>
                 <scala.binary.version>2.11</scala.binary.version>
                 <scala.version>${scala_2.11.version}</scala.version>
+                <graph-core.version>${graph-core_2.11.version}</graph-core.version>
             </properties>
             <modules>
                 <module>bundle-2.2</module>
@@ -650,6 +663,7 @@
             <properties>
                 <scala.binary.version>2.12</scala.binary.version>
                 <scala.version>${scala_2.12.version}</scala.version>
+                <graph-core.version>${graph-core_2.12.version}</graph-core.version>
             </properties>
             <modules>
                 <module>bundle-2.4</module>
@@ -667,6 +681,7 @@
             <properties>
                 <scala.binary.version>2.13</scala.binary.version>
                 <scala.version>${scala_2.13.version}</scala.version>
+                <graph-core.version>${graph-core_2.13.version}</graph-core.version>
             </properties>
             <modules>
                 <module>bundle-3.2</module>
