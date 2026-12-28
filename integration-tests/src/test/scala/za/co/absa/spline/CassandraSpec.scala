@@ -93,6 +93,10 @@ class CassandraSpec
 
   it should "support Cassandra on Spark 3.0 and higher" taggedAs
     ignoreIf(ver"$SPARK_VERSION" < ver"3.0.0") in {
+    assume(
+      !scala.util.Properties.versionNumberString.startsWith("2.13.") || ver"$SPARK_VERSION" >= ver"3.4.0",
+      "The oldest Spark Cassandra Connector published for Scala 2.13 (3.4.1) is binary incompatible with Spark < 3.4")
+
     usingResource(new CassandraContainer("cassandra:3.11.2")) { container =>
       container.start()
 

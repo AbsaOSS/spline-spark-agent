@@ -50,7 +50,7 @@ class DataSourceV2Plugin
         "table" -> Map("identifier" -> tableName),
         "identifier" -> identifier,
         "options" -> options)
-      ReadNodeInfo(extractSourceIdFromTable(table), props)
+      ReadNodeInfo(extractSourceIdFromTable(table, isWrite = false), props)
   }
 
   override val writeNodeProcessor: PartialFunction[(FuncName, LogicalPlan), WriteNodeInfo] = {
@@ -109,7 +109,7 @@ class DataSourceV2Plugin
     val identifier = extractValue[AnyRef](ctc, "tableName")
     val loadTableMethods = catalog.getClass.getMethods.filter(_.getName == "loadTable")
     val table = loadTableMethods.flatMap(m => Try(m.invoke(catalog, identifier)).toOption).head
-    val sourceId = extractSourceIdFromTable(table)
+    val sourceId = extractSourceIdFromTable(table, isWrite = true)
 
     val query = extractValue[LogicalPlan](ctc, "query")
 
@@ -142,13 +142,14 @@ class DataSourceV2Plugin
    */
   private def extractSourceIdFromRelation(namedRelation: AnyRef): SourceIdentifier = {
     val table = extractValue[AnyRef](namedRelation, "table")
-    extractSourceIdFromTable(table)
+    extractSourceIdFromTable(table, isWrite = true)
   }
 
   /**
-   * @param table org.apache.spark.sql.connector.catalog.Table
+   * @param table   org.apache.spark.sql.connector.catalog.Table
+   * @param isWrite whether the table is a write target (as opposed to a read source)
    */
-  private def extractSourceIdFromTable(table: AnyRef): SourceIdentifier = table match {
+  private def extractSourceIdFromTable(table: AnyRef, isWrite: Boolean): SourceIdentifier = table match {
     case `_: CassandraTable`(ct) =>
       val metadata = extractValue[AnyRef](ct, "metadata")
       val keyspace = extractValue[AnyRef](metadata, "keyspace")
@@ -156,6 +157,20 @@ class DataSourceV2Plugin
       SourceIdentifier(Some("cassandra"), s"cassandra:$keyspace:$name")
 
     case `_: DatabricksDeltaTableV2`(dt) => extractSourceIdFromDeltaTableV2(dt)
+
+    case `_: MongoTable`(mt) =>
+      // MongoDB Spark Connector 10.x
+      val mongoConfig = {
+        // The table holds a generic config. Like the connector itself does, it has to be specialized for reading or writing,
+        // and the original (possibly prefix-less) options have to be re-applied to it, before the connection details can be resolved.
+        val genericConfig = extractValue[AnyRef](mt, "mongoConfig")
+        val specializedConfig = invokeMethod(genericConfig, if (isWrite) "toWriteConfig" else "toReadConfig")
+        invokeMethod(specializedConfig, "withOptions", invokeMethod(genericConfig, "getOriginals"))
+      }
+      val connectionUrl = invokeMethod(mongoConfig, "getConnectionString").toString
+      val database = invokeMethod(mongoConfig, "getDatabaseName").toString
+      val collection = invokeMethod(mongoConfig, "getCollectionName").toString
+      SourceIdentifier(Some("mongodb"), s"$connectionUrl/$database.$collection")
 
     case `_: FileTable`(ft) =>
       val format = extractValue[String](ft, "formatName").toLowerCase
@@ -186,6 +201,18 @@ class DataSourceV2Plugin
       }
     val provider = tableProps.get("provider")
     SourceIdentifier(Some(provider), uri)
+  }
+
+  /**
+   * Calls a public method on an object, whose class may be non-public
+   * (e.g. a default method of a public interface implemented by a package-private class).
+   */
+  private def invokeMethod(o: AnyRef, methodName: String, args: AnyRef*): AnyRef = {
+    val method = o.getClass.getMethods
+      .find(m => m.getName == methodName && m.getParameterCount == args.length)
+      .getOrElse(throw new NoSuchMethodException(s"${o.getClass.getName}.$methodName"))
+    method.setAccessible(true)
+    method.invoke(o, args: _*)
   }
 
   private def prependFileSchemaIfMissing(uri: String): String =
@@ -229,6 +256,9 @@ object DataSourceV2Plugin {
 
   private object `_: CassandraTable` extends SafeTypeMatchingExtractor[AnyRef](
     "com.datastax.spark.connector.datasource.CassandraTable")
+
+  private object `_: MongoTable` extends SafeTypeMatchingExtractor[AnyRef](
+    "com.mongodb.spark.sql.connector.MongoTable")
 
   private object `_: TableV2` extends SafeTypeMatchingExtractor[AnyRef](
     "org.apache.spark.sql.connector.catalog.Table")

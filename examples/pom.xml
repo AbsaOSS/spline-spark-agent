@@ -36,6 +36,16 @@
     </properties>
 
     <dependencies>
+        <!--
+            Declared explicitly (although inherited from the parent POM) to make it the first entry on the classpath.
+            Some third-party fat jars (e.g. `spark-excel` 0.18+) bundle their own, possibly older, copy of the Scala library,
+            which would otherwise shadow the real one.
+        -->
+        <dependency>
+            <groupId>org.scala-lang</groupId>
+            <artifactId>scala-library</artifactId>
+        </dependency>
+
         <dependency>
             <groupId>za.co.absa.spline.agent.spark</groupId>
             <artifactId>agent-core_${scala.binary.version}</artifactId>

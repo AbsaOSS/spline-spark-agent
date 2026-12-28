@@ -17,7 +17,7 @@
 package za.co.absa.spline
 
 import org.apache.spark.sql.types.{IntegerType, StringType, StructField, StructType}
-import org.apache.spark.sql.{DataFrame, Row}
+import org.apache.spark.sql.{DataFrame, Row, SaveMode}
 import org.scalatest.BeforeAndAfterAll
 import org.scalatest.flatspec.AsyncFlatSpec
 import org.scalatest.matchers.should.Matchers
@@ -26,6 +26,8 @@ import org.testcontainers.containers.wait.strategy.Wait
 import za.co.absa.spline.commons.io.TempDirectory
 import za.co.absa.spline.test.fixture.spline.SplineFixture
 import za.co.absa.spline.test.fixture.{ReleasableResourceFixture, SparkFixture}
+
+import scala.util.Try
 
 class MongoDBSpec
   extends AsyncFlatSpec
@@ -37,7 +39,13 @@ class MongoDBSpec
 
   val databaseName = "test"
   val collection = "testCollection"
-  val sparkFormat = "com.mongodb.spark.sql.DefaultSource"
+
+  // The MongoDB Spark Connector 10.x (the only one available for Scala 2.13) is a complete rewrite of the legacy 2.x/3.x one:
+  // the data source is registered under a different name, the connection URI option is named differently,
+  // and only the `Append` and `Overwrite` save modes are supported.
+  val isLegacyConnector: Boolean = Try(Class.forName("com.mongodb.spark.sql.DefaultSource")).isSuccess
+  val sparkFormat: String = if (isLegacyConnector) "com.mongodb.spark.sql.DefaultSource" else "mongodb"
+  val uriOptionName: String = if (isLegacyConnector) "uri" else "connection.uri"
 
   it should "support MongoDB as a write source" in {
     usingResource(new MongoDBContainer("mongo:4.0.10")) { container =>
@@ -59,22 +67,25 @@ class MongoDBSpec
           for {
             (plan1, _) <- captor.lineageOf(testData
               .write
+              .mode(SaveMode.Overwrite)
               .format(sparkFormat)
-              .option("uri", s"mongodb://$host:$port")
+              .option(uriOptionName, s"mongodb://$host:$port")
               .option("database", databaseName)
               .option("collection", collection)
               .save()
             )
 
             (plan2, _) <- captor.lineageOf {
-              val df = spark
+              val reader = spark
                 .read
                 .format(sparkFormat)
-                .option("uri", s"mongodb://$host:$port")
+                .option(uriOptionName, s"mongodb://$host:$port")
                 .option("database", databaseName)
                 .option("collection", collection)
-                .option("partitioner", "MongoSplitVectorPartitioner")
-                .load()
+
+              val df =
+                if (isLegacyConnector) reader.option("partitioner", "MongoSplitVectorPartitioner").load()
+                else reader.load()
 
               df.write.save(TempDirectory(pathOnly = true).deleteOnExit().path.toString)
             }

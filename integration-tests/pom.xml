@@ -37,6 +37,17 @@
     </properties>
 
     <dependencies>
+
+        <!--
+            Declared explicitly (although inherited from the parent POM) to make it the first entry on the classpath.
+            Some third-party fat jars (e.g. `spark-excel` 0.18+) bundle their own, possibly older, copy of the Scala library,
+            which would otherwise shadow the real one.
+        -->
+
+        <dependency>
+            <groupId>org.scala-lang</groupId>
+            <artifactId>scala-library</artifactId>
+        </dependency>
         <dependency>
             <groupId>za.co.absa.spline.agent.spark</groupId>
             <artifactId>agent-core_${scala.binary.version}</artifactId>
@@ -190,7 +201,35 @@
             <id>scala-2.13</id>
             <properties>
                 <elasticsearch.spark.sufix>30</elasticsearch.spark.sufix>
+                <iceberg.spark.sufix>3.2</iceberg.spark.sufix>
+                <iceberg.version>1.4.3</iceberg.version>
             </properties>
+
+            <!--
+                Unlike an explicitly activated `spark-*` profile, the `scala-2.13` one does not import the Spark BOM globally
+                (that would affect the bundles). But the test classpath has to use the dependency versions managed by Spark,
+                otherwise e.g. an older `zstd-jni` (pulled by `kafka-clients`) would break the Iceberg tests.
+            -->
+
+            <dependencyManagement>
+                <dependencies>
+                    <dependency>
+                        <groupId>org.apache.spark</groupId>
+                        <artifactId>spark-parent_${scala.binary.version}</artifactId>
+                        <version>${spark.version}</version>
+                        <type>pom</type>
+                        <scope>import</scope>
+                    </dependency>
+                </dependencies>
+            </dependencyManagement>
+            <dependencies>
+                <dependency>
+                    <groupId>org.apache.iceberg</groupId>
+                    <artifactId>iceberg-spark-runtime-${iceberg.spark.sufix}_${scala.binary.version}</artifactId>
+                    <version>${iceberg.version}</version>
+                    <scope>test</scope>
+                </dependency>
+            </dependencies>
         </profile>
 
         <profile>
@@ -213,12 +252,14 @@
             <id>spark-3.0</id>
             <properties>
                 <elasticsearch.spark.sufix>30</elasticsearch.spark.sufix>
+                <iceberg.spark.sufix>3.0</iceberg.spark.sufix>
+                <iceberg.version>1.0.0</iceberg.version>
             </properties>
             <dependencies>
                 <dependency>
                     <groupId>org.apache.iceberg</groupId>
-                    <artifactId>iceberg-spark-runtime-3.0_${scala.binary.version}</artifactId>
-                    <version>1.0.0</version>
+                    <artifactId>iceberg-spark-runtime-${iceberg.spark.sufix}_${scala.binary.version}</artifactId>
+                    <version>${iceberg.version}</version>
                     <scope>test</scope>
                 </dependency>
             </dependencies>
@@ -227,12 +268,14 @@
             <id>spark-3.1</id>
             <properties>
                 <elasticsearch.spark.sufix>30</elasticsearch.spark.sufix>
+                <iceberg.spark.sufix>3.1</iceberg.spark.sufix>
+                <iceberg.version>1.3.1</iceberg.version>
             </properties>
             <dependencies>
                 <dependency>
                     <groupId>org.apache.iceberg</groupId>
-                    <artifactId>iceberg-spark-runtime-3.1_${scala.binary.version}</artifactId>
-                    <version>1.3.1</version>
+                    <artifactId>iceberg-spark-runtime-${iceberg.spark.sufix}_${scala.binary.version}</artifactId>
+                    <version>${iceberg.version}</version>
                     <scope>test</scope>
                 </dependency>
             </dependencies>
@@ -241,12 +284,14 @@
             <id>spark-3.2</id>
             <properties>
                 <elasticsearch.spark.sufix>30</elasticsearch.spark.sufix>
+                <iceberg.spark.sufix>3.2</iceberg.spark.sufix>
+                <iceberg.version>1.4.3</iceberg.version>
             </properties>
             <dependencies>
                 <dependency>
                     <groupId>org.apache.iceberg</groupId>
-                    <artifactId>iceberg-spark-runtime-3.2_${scala.binary.version}</artifactId>
-                    <version>1.4.3</version>
+                    <artifactId>iceberg-spark-runtime-${iceberg.spark.sufix}_${scala.binary.version}</artifactId>
+                    <version>${iceberg.version}</version>
                     <scope>test</scope>
                 </dependency>
             </dependencies>
@@ -255,12 +300,14 @@
             <id>spark-3.3</id>
             <properties>
                 <elasticsearch.spark.sufix>30</elasticsearch.spark.sufix>
+                <iceberg.spark.sufix>3.3</iceberg.spark.sufix>
+                <iceberg.version>1.6.0</iceberg.version>
             </properties>
             <dependencies>
                 <dependency>
                     <groupId>org.apache.iceberg</groupId>
-                    <artifactId>iceberg-spark-runtime-3.3_${scala.binary.version}</artifactId>
-                    <version>1.6.0</version>
+                    <artifactId>iceberg-spark-runtime-${iceberg.spark.sufix}_${scala.binary.version}</artifactId>
+                    <version>${iceberg.version}</version>
                     <scope>test</scope>
                 </dependency>
             </dependencies>
@@ -269,12 +316,14 @@
             <id>spark-3.4</id>
             <properties>
                 <elasticsearch.spark.sufix>30</elasticsearch.spark.sufix>
+                <iceberg.spark.sufix>3.4</iceberg.spark.sufix>
+                <iceberg.version>1.6.0</iceberg.version>
             </properties>
             <dependencies>
                 <dependency>
                     <groupId>org.apache.iceberg</groupId>
-                    <artifactId>iceberg-spark-runtime-3.4_${scala.binary.version}</artifactId>
-                    <version>1.6.0</version>
+                    <artifactId>iceberg-spark-runtime-${iceberg.spark.sufix}_${scala.binary.version}</artifactId>
+                    <version>${iceberg.version}</version>
                     <scope>test</scope>
                 </dependency>
             </dependencies>
@@ -283,13 +332,15 @@
             <id>spark-3.5</id>
             <properties>
                 <elasticsearch.spark.sufix>30</elasticsearch.spark.sufix>
+                <iceberg.spark.sufix>3.5</iceberg.spark.sufix>
+                <iceberg.version>1.6.0</iceberg.version>
                 <delta.artifactId>delta-spark_${scala.binary.version}</delta.artifactId>
             </properties>
             <dependencies>
                 <dependency>
                     <groupId>org.apache.iceberg</groupId>
-                    <artifactId>iceberg-spark-runtime-3.5_${scala.binary.version}</artifactId>
-                    <version>1.6.0</version>
+                    <artifactId>iceberg-spark-runtime-${iceberg.spark.sufix}_${scala.binary.version}</artifactId>
+                    <version>${iceberg.version}</version>
                     <scope>test</scope>
                 </dependency>
             </dependencies>

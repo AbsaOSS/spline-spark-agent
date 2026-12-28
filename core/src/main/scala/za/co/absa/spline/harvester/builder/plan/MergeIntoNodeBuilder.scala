@@ -45,6 +45,7 @@ class MergeIntoNodeBuilder
       })
       .groupBy { case (attrName, _) => attrName }
       .mapValues(_.map({ case (_, ref) => ref }).distinct)
+      .toMap
 
   private lazy val syntheticFunctionalExprs: Seq[FunctionalExpression] = trgAttrs.map(buildFunctionalExpression)
 

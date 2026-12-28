@@ -135,6 +135,27 @@
         <spark-excel-34.version>${spark-34.version}_0.20.4</spark-excel-34.version>
         <spark-excel-35.version>${spark-35.version}_0.20.4</spark-excel-35.version>
 
+        <!-- Spark XML -->
+
+        <spark-xml.version>${spark-xml_2.12.version}</spark-xml.version>
+        <spark-xml_2.11.version>0.5.0</spark-xml_2.11.version>
+        <spark-xml_2.12.version>0.5.0</spark-xml_2.12.version>
+        <spark-xml_2.13.version>0.14.0</spark-xml_2.13.version>
+
+        <!-- Mongo Spark Connector -->
+
+        <mongo-spark-connector.version>${mongo-spark-connector_2.12.version}</mongo-spark-connector.version>
+        <mongo-spark-connector_2.11.version>2.4.1</mongo-spark-connector_2.11.version>
+        <mongo-spark-connector_2.12.version>2.4.1</mongo-spark-connector_2.12.version>
+        <mongo-spark-connector_2.13.version>10.1.1</mongo-spark-connector_2.13.version>
+
+        <!-- Scalaj HTTP -->
+
+        <scalaj-http.version>${scalaj-http_2.12.version}</scalaj-http.version>
+        <scalaj-http_2.11.version>2.4.1</scalaj-http_2.11.version>
+        <scalaj-http_2.12.version>2.4.1</scalaj-http_2.12.version>
+        <scalaj-http_2.13.version>2.4.2</scalaj-http_2.13.version>
+
         <!-- Scala Graph -->
 
         <graph-core.version>${graph-core_2.12.version}</graph-core.version>
@@ -463,7 +484,7 @@
             <dependency>
                 <groupId>com.databricks</groupId>
                 <artifactId>spark-xml_${scala.binary.version}</artifactId>
-                <version>0.5.0</version>
+                <version>${spark-xml.version}</version>
             </dependency>
             <dependency>
                 <groupId>com.crealytics</groupId>
@@ -478,7 +499,7 @@
             <dependency>
                 <groupId>org.mongodb.spark</groupId>
                 <artifactId>mongo-spark-connector_${scala.binary.version}</artifactId>
-                <version>2.4.1</version>
+                <version>${mongo-spark-connector.version}</version>
             </dependency>
             <dependency>
                 <groupId>org.elasticsearch</groupId>
@@ -583,6 +604,11 @@
                 <version>${graph-core.version}</version>
             </dependency>
             <dependency>
+                <groupId>org.scalaj</groupId>
+                <artifactId>scalaj-http_${scala.binary.version}</artifactId>
+                <version>${scalaj-http.version}</version>
+            </dependency>
+            <dependency>
                 <groupId>com.google.guava</groupId>
                 <artifactId>guava</artifactId>
                 <scope>test</scope>
@@ -650,6 +676,17 @@
                 <scala.binary.version>2.11</scala.binary.version>
                 <scala.version>${scala_2.11.version}</scala.version>
                 <graph-core.version>${graph-core_2.11.version}</graph-core.version>
+                <spark-xml.version>${spark-xml_2.11.version}</spark-xml.version>
+                <mongo-spark-connector.version>${mongo-spark-connector_2.11.version}</mongo-spark-connector.version>
+                <scalaj-http.version>${scalaj-http_2.11.version}</scalaj-http.version>
+
+                <!-- Default Spark stack for Scala 2.11 (mirrors the `spark-2.4` profile) -->
+
+                <spark.version>${spark-24.version}</spark.version>
+                <delta.version>${delta-2x.version}</delta.version>
+                <guava.version>${guava-2x.version}</guava.version>
+                <spark-excel.version>${spark-excel-2x.version}</spark-excel.version>
+                <cassandra-connector.version>${cassandra-connector-24.version}</cassandra-connector.version>
             </properties>
             <modules>
                 <module>bundle-2.2</module>
@@ -710,6 +747,16 @@
                 <!-- deviates from the `spark-3.2` profile: 3.4.1 is the oldest one published for Scala 2.13 -->
 
                 <cassandra-connector.version>${cassandra-connector-34.version}</cassandra-connector.version>
+
+                <!--
+                    Overrides for the explicitly activated `spark-*` profiles,
+                    where the default connector versions are not published for Scala 2.13.
+                -->
+
+                <cassandra-connector-32.version>${cassandra-connector-34.version}</cassandra-connector-32.version>
+                <cassandra-connector-33.version>${cassandra-connector-34.version}</cassandra-connector-33.version>
+                <spark-excel-34.version>3.4.3_0.20.4</spark-excel-34.version>
+                <spark-excel-35.version>3.5.1_0.20.4</spark-excel-35.version>
             </properties>
             <modules>
                 <module>bundle-3.2</module>
