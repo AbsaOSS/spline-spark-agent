@@ -287,6 +287,7 @@
                     <excludes combine.children="append">
                         <exclude>**/*.mock</exclude>
                         <exclude>**/*.iml</exclude>
+                        <exclude>**/*.txt</exclude>
                         <exclude>.editorconfig</exclude>
                         <exclude>.sdkmanrc</exclude>
                     </excludes>
