@@ -688,7 +688,7 @@
             <dependency>
                 <!-- Scala 2.12 only -->
                 <groupId>org.typelevel</groupId>
-                <artifactId>macro-compat_2.12</artifactId>
+                <artifactId>macro-compat_${scala.binary.version}</artifactId>
                 <scope>provided</scope>
                 <version>1.1.1</version>
             </dependency>
@@ -701,7 +701,7 @@
             <dependency>
                 <!-- Scala 2.13 only -->
                 <groupId>org.scala-lang.modules</groupId>
-                <artifactId>scala-parallel-collections_2.13</artifactId>
+                <artifactId>scala-parallel-collections_${scala.binary.version}</artifactId>
                 <scope>provided</scope>
                 <version>1.0.3</version>
             </dependency>
