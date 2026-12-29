@@ -31,23 +31,6 @@
             <artifactId>agent-core_${scala.binary.version}</artifactId>
             <version>${project.version}</version>
         </dependency>
-
-        <!--
-            Spark itself must never be shaded into the bundle.
-            Declaring it as a direct `provided` dependency makes the whole transitive Spark dependency tree `provided`
-            regardless of which Spark (and Scala) version the Core module is compiled against.
-        -->
-
-        <dependency>
-            <groupId>org.apache.spark</groupId>
-            <artifactId>spark-core_${scala.binary.version}</artifactId>
-            <scope>provided</scope>
-        </dependency>
-        <dependency>
-            <groupId>org.apache.spark</groupId>
-            <artifactId>spark-sql_${scala.binary.version}</artifactId>
-            <scope>provided</scope>
-        </dependency>
     </dependencies>
     <dependencyManagement>
         <dependencies>
@@ -114,9 +97,9 @@
             </dependency>
             <dependency>
                 <groupId>com.twitter</groupId>
-                <artifactId>chill_2.12</artifactId>
+                <artifactId>chill_${scala.binary.version}</artifactId>
                 <scope>provided</scope>
-                <version>0.9.3</version>
+                <version>0.10.0</version>
             </dependency>
             <dependency>
                 <groupId>commons-cli</groupId>
@@ -288,9 +271,9 @@
             </dependency>
             <dependency>
                 <groupId>com.fasterxml.jackson.module</groupId>
-                <artifactId>jackson-module-scala_2.12</artifactId>
+                <artifactId>jackson-module-scala_${scala.binary.version}</artifactId>
                 <scope>provided</scope>
-                <version>2.6.7.1</version>
+                <version>2.14.2</version>
             </dependency>
             <dependency>
                 <groupId>org.codehaus.janino</groupId>
@@ -348,27 +331,27 @@
             </dependency>
             <dependency>
                 <groupId>org.json4s</groupId>
-                <artifactId>json4s-ast_2.12</artifactId>
+                <artifactId>json4s-ast_${scala.binary.version}</artifactId>
                 <scope>provided</scope>
-                <version>3.5.3</version>
+                <version>3.7.0-M11</version>
             </dependency>
             <dependency>
                 <groupId>org.json4s</groupId>
-                <artifactId>json4s-core_2.12</artifactId>
+                <artifactId>json4s-core_${scala.binary.version}</artifactId>
                 <scope>provided</scope>
-                <version>3.5.3</version>
+                <version>3.7.0-M11</version>
             </dependency>
             <dependency>
                 <groupId>org.json4s</groupId>
-                <artifactId>json4s-jackson_2.12</artifactId>
+                <artifactId>json4s-jackson_${scala.binary.version}</artifactId>
                 <scope>provided</scope>
-                <version>3.5.3</version>
+                <version>3.7.0-M11</version>
             </dependency>
             <dependency>
                 <groupId>org.json4s</groupId>
-                <artifactId>json4s-scalap_2.12</artifactId>
+                <artifactId>json4s-scalap_${scala.binary.version}</artifactId>
                 <scope>provided</scope>
-                <version>3.5.3</version>
+                <version>3.7.0-M11</version>
             </dependency>
             <dependency>
                 <groupId>com.google.code.findbugs</groupId>
@@ -548,9 +531,9 @@
             </dependency>
             <dependency>
                 <groupId>org.scala-lang.modules</groupId>
-                <artifactId>scala-parser-combinators_2.12</artifactId>
+                <artifactId>scala-parser-combinators_${scala.binary.version}</artifactId>
                 <scope>provided</scope>
-                <version>1.1.0</version>
+                <version>2.1.1</version>
             </dependency>
             <dependency>
                 <groupId>org.scala-lang</groupId>
@@ -560,7 +543,7 @@
             </dependency>
             <dependency>
                 <groupId>org.scala-lang.modules</groupId>
-                <artifactId>scala-xml_2.12</artifactId>
+                <artifactId>scala-xml_${scala.binary.version}</artifactId>
                 <scope>provided</scope>
                 <version>1.2.0</version>
             </dependency>
@@ -590,63 +573,63 @@
             </dependency>
             <dependency>
                 <groupId>org.apache.spark</groupId>
-                <artifactId>spark-catalyst_2.12</artifactId>
+                <artifactId>spark-catalyst_${scala.binary.version}</artifactId>
                 <scope>provided</scope>
-                <version>2.4.8</version>
+                <version>${spark.version}</version>
             </dependency>
             <dependency>
                 <groupId>org.apache.spark</groupId>
-                <artifactId>spark-core_2.12</artifactId>
+                <artifactId>spark-core_${scala.binary.version}</artifactId>
                 <scope>provided</scope>
-                <version>2.4.8</version>
+                <version>${spark.version}</version>
             </dependency>
             <dependency>
                 <groupId>org.apache.spark</groupId>
-                <artifactId>spark-kvstore_2.12</artifactId>
+                <artifactId>spark-kvstore_${scala.binary.version}</artifactId>
                 <scope>provided</scope>
-                <version>2.4.8</version>
+                <version>${spark.version}</version>
             </dependency>
             <dependency>
                 <groupId>org.apache.spark</groupId>
-                <artifactId>spark-launcher_2.12</artifactId>
+                <artifactId>spark-launcher_${scala.binary.version}</artifactId>
                 <scope>provided</scope>
-                <version>2.4.8</version>
+                <version>${spark.version}</version>
             </dependency>
             <dependency>
                 <groupId>org.apache.spark</groupId>
-                <artifactId>spark-network-common_2.12</artifactId>
+                <artifactId>spark-network-common_${scala.binary.version}</artifactId>
                 <scope>provided</scope>
-                <version>2.4.8</version>
+                <version>${spark.version}</version>
             </dependency>
             <dependency>
                 <groupId>org.apache.spark</groupId>
-                <artifactId>spark-network-shuffle_2.12</artifactId>
+                <artifactId>spark-network-shuffle_${scala.binary.version}</artifactId>
                 <scope>provided</scope>
-                <version>2.4.8</version>
+                <version>${spark.version}</version>
             </dependency>
             <dependency>
                 <groupId>org.apache.spark</groupId>
-                <artifactId>spark-sketch_2.12</artifactId>
+                <artifactId>spark-sketch_${scala.binary.version}</artifactId>
                 <scope>provided</scope>
-                <version>2.4.8</version>
+                <version>${spark.version}</version>
             </dependency>
             <dependency>
                 <groupId>org.apache.spark</groupId>
-                <artifactId>spark-sql_2.12</artifactId>
+                <artifactId>spark-sql_${scala.binary.version}</artifactId>
                 <scope>provided</scope>
-                <version>2.4.8</version>
+                <version>${spark.version}</version>
             </dependency>
             <dependency>
                 <groupId>org.apache.spark</groupId>
-                <artifactId>spark-tags_2.12</artifactId>
+                <artifactId>spark-tags_${scala.binary.version}</artifactId>
                 <scope>provided</scope>
-                <version>2.4.8</version>
+                <version>${spark.version}</version>
             </dependency>
             <dependency>
                 <groupId>org.apache.spark</groupId>
-                <artifactId>spark-unsafe_2.12</artifactId>
+                <artifactId>spark-unsafe_${scala.binary.version}</artifactId>
                 <scope>provided</scope>
-                <version>2.4.8</version>
+                <version>${spark.version}</version>
             </dependency>
             <dependency>
                 <groupId>com.clearspring.analytics</groupId>
@@ -678,6 +661,889 @@
                 <scope>provided</scope>
                 <version>1.4.4-3</version>
             </dependency>
+            <dependency>
+                <groupId>org.typelevel</groupId>
+                <artifactId>algebra_${scala.binary.version}</artifactId>
+                <scope>provided</scope>
+                <version>2.0.1</version>
+            </dependency>
+            <dependency>
+                <groupId>org.scalanlp</groupId>
+                <artifactId>breeze-macros_${scala.binary.version}</artifactId>
+                <scope>provided</scope>
+                <version>2.1.0</version>
+            </dependency>
+            <dependency>
+                <groupId>org.scalanlp</groupId>
+                <artifactId>breeze_${scala.binary.version}</artifactId>
+                <scope>provided</scope>
+                <version>2.1.0</version>
+            </dependency>
+            <dependency>
+                <groupId>org.typelevel</groupId>
+                <artifactId>cats-kernel_${scala.binary.version}</artifactId>
+                <scope>provided</scope>
+                <version>2.1.1</version>
+            </dependency>
+            <dependency>
+                <groupId>org.scala-lang.modules</groupId>
+                <artifactId>scala-collection-compat_${scala.binary.version}</artifactId>
+                <scope>provided</scope>
+                <version>2.7.0</version>
+            </dependency>
+            <dependency>
+                <!-- Scala 2.13 only -->
+                <groupId>org.scala-lang.modules</groupId>
+                <artifactId>scala-parallel-collections_2.13</artifactId>
+                <scope>provided</scope>
+                <version>1.0.4</version>
+            </dependency>
+            <dependency>
+                <groupId>org.apache.spark</groupId>
+                <artifactId>spark-graphx_${scala.binary.version}</artifactId>
+                <scope>provided</scope>
+                <version>${spark.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>org.apache.spark</groupId>
+                <artifactId>spark-hive-thriftserver_${scala.binary.version}</artifactId>
+                <scope>provided</scope>
+                <version>${spark.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>org.apache.spark</groupId>
+                <artifactId>spark-hive_${scala.binary.version}</artifactId>
+                <scope>provided</scope>
+                <version>${spark.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>org.apache.spark</groupId>
+                <artifactId>spark-kubernetes_${scala.binary.version}</artifactId>
+                <scope>provided</scope>
+                <version>${spark.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>org.apache.spark</groupId>
+                <artifactId>spark-mesos_${scala.binary.version}</artifactId>
+                <scope>provided</scope>
+                <version>${spark.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>org.apache.spark</groupId>
+                <artifactId>spark-mllib-local_${scala.binary.version}</artifactId>
+                <scope>provided</scope>
+                <version>${spark.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>org.apache.spark</groupId>
+                <artifactId>spark-mllib_${scala.binary.version}</artifactId>
+                <scope>provided</scope>
+                <version>${spark.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>org.apache.spark</groupId>
+                <artifactId>spark-repl_${scala.binary.version}</artifactId>
+                <scope>provided</scope>
+                <version>${spark.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>org.apache.spark</groupId>
+                <artifactId>spark-streaming_${scala.binary.version}</artifactId>
+                <scope>provided</scope>
+                <version>${spark.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>org.apache.spark</groupId>
+                <artifactId>spark-yarn_${scala.binary.version}</artifactId>
+                <scope>provided</scope>
+                <version>${spark.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>org.typelevel</groupId>
+                <artifactId>spire-macros_${scala.binary.version}</artifactId>
+                <scope>provided</scope>
+                <version>0.17.0</version>
+            </dependency>
+            <dependency>
+                <groupId>org.typelevel</groupId>
+                <artifactId>spire-platform_${scala.binary.version}</artifactId>
+                <scope>provided</scope>
+                <version>0.17.0</version>
+            </dependency>
+            <dependency>
+                <groupId>org.typelevel</groupId>
+                <artifactId>spire-util_${scala.binary.version}</artifactId>
+                <scope>provided</scope>
+                <version>0.17.0</version>
+            </dependency>
+            <dependency>
+                <groupId>org.typelevel</groupId>
+                <artifactId>spire_${scala.binary.version}</artifactId>
+                <scope>provided</scope>
+                <version>0.17.0</version>
+            </dependency>
+                <dependency>
+                    <groupId>com.zaxxer</groupId>
+                    <artifactId>HikariCP</artifactId>
+                    <scope>provided</scope>
+                    <version>2.5.1</version>
+                </dependency>
+                <dependency>
+                    <groupId>pl.edu.icm</groupId>
+                    <artifactId>JLargeArrays</artifactId>
+                    <scope>provided</scope>
+                    <version>1.5</version>
+                </dependency>
+                <dependency>
+                    <groupId>com.github.wendykierp</groupId>
+                    <artifactId>JTransforms</artifactId>
+                    <scope>provided</scope>
+                    <version>3.1</version>
+                </dependency>
+                <dependency>
+                    <groupId>org.antlr</groupId>
+                    <artifactId>ST4</artifactId>
+                    <scope>provided</scope>
+                    <version>4.0.4</version>
+                </dependency>
+                <dependency>
+                    <groupId>org.antlr</groupId>
+                    <artifactId>antlr-runtime</artifactId>
+                    <scope>provided</scope>
+                    <version>3.5.2</version>
+                </dependency>
+                <dependency>
+                    <groupId>dev.ludovic.netlib</groupId>
+                    <artifactId>arpack</artifactId>
+                    <scope>provided</scope>
+                    <version>3.0.3</version>
+                </dependency>
+                <dependency>
+                    <groupId>net.sourceforge.f2j</groupId>
+                    <artifactId>arpack_combined_all</artifactId>
+                    <scope>provided</scope>
+                    <version>0.1</version>
+                </dependency>
+                <dependency>
+                    <groupId>org.apache.arrow</groupId>
+                    <artifactId>arrow-memory-core</artifactId>
+                    <scope>provided</scope>
+                    <version>11.0.0</version>
+                </dependency>
+                <dependency>
+                    <groupId>org.apache.arrow</groupId>
+                    <artifactId>arrow-memory-netty</artifactId>
+                    <scope>provided</scope>
+                    <version>11.0.0</version>
+                </dependency>
+                <dependency>
+                    <groupId>org.apache.yetus</groupId>
+                    <artifactId>audience-annotations</artifactId>
+                    <scope>provided</scope>
+                    <version>0.5.0</version>
+                </dependency>
+                <dependency>
+                    <groupId>dev.ludovic.netlib</groupId>
+                    <artifactId>blas</artifactId>
+                    <scope>provided</scope>
+                    <version>3.0.3</version>
+                </dependency>
+                <dependency>
+                    <groupId>com.jolbox</groupId>
+                    <artifactId>bonecp</artifactId>
+                    <scope>provided</scope>
+                    <version>0.8.0.RELEASE</version>
+                </dependency>
+                <dependency>
+                    <groupId>org.apache.commons</groupId>
+                    <artifactId>commons-collections4</artifactId>
+                    <scope>provided</scope>
+                    <version>4.4</version>
+                </dependency>
+                <dependency>
+                    <groupId>commons-dbcp</groupId>
+                    <artifactId>commons-dbcp</artifactId>
+                    <scope>provided</scope>
+                    <version>1.4</version>
+                </dependency>
+                <dependency>
+                    <groupId>commons-pool</groupId>
+                    <artifactId>commons-pool</artifactId>
+                    <scope>provided</scope>
+                    <version>1.5.4</version>
+                </dependency>
+                <dependency>
+                    <groupId>org.apache.commons</groupId>
+                    <artifactId>commons-text</artifactId>
+                    <scope>provided</scope>
+                    <version>1.10.0</version>
+                </dependency>
+                <dependency>
+                    <groupId>org.datanucleus</groupId>
+                    <artifactId>datanucleus-api-jdo</artifactId>
+                    <scope>provided</scope>
+                    <version>4.2.4</version>
+                </dependency>
+                <dependency>
+                    <groupId>org.datanucleus</groupId>
+                    <artifactId>datanucleus-core</artifactId>
+                    <scope>provided</scope>
+                    <version>4.1.17</version>
+                </dependency>
+                <dependency>
+                    <groupId>org.datanucleus</groupId>
+                    <artifactId>datanucleus-rdbms</artifactId>
+                    <scope>provided</scope>
+                    <version>4.1.19</version>
+                </dependency>
+                <dependency>
+                    <groupId>org.apache.derby</groupId>
+                    <artifactId>derby</artifactId>
+                    <scope>provided</scope>
+                    <version>10.14.2.0</version>
+                </dependency>
+                <dependency>
+                    <groupId>com.github.joshelser</groupId>
+                    <artifactId>dropwizard-metrics-hadoop-metrics2-reporter</artifactId>
+                    <scope>provided</scope>
+                    <version>0.1.2</version>
+                </dependency>
+                <dependency>
+                    <groupId>com.google.flatbuffers</groupId>
+                    <artifactId>flatbuffers-java</artifactId>
+                    <scope>provided</scope>
+                    <version>1.12.0</version>
+                </dependency>
+                <dependency>
+                    <groupId>org.apache.hadoop</groupId>
+                    <artifactId>hadoop-client-api</artifactId>
+                    <scope>provided</scope>
+                    <version>3.3.4</version>
+                </dependency>
+                <dependency>
+                    <groupId>org.apache.hadoop</groupId>
+                    <artifactId>hadoop-client-runtime</artifactId>
+                    <scope>provided</scope>
+                    <version>3.3.4</version>
+                </dependency>
+                <dependency>
+                    <groupId>org.apache.hadoop.thirdparty</groupId>
+                    <artifactId>hadoop-shaded-guava</artifactId>
+                    <scope>provided</scope>
+                    <version>1.1.1</version>
+                </dependency>
+                <dependency>
+                    <groupId>org.apache.hadoop</groupId>
+                    <artifactId>hadoop-yarn-server-web-proxy</artifactId>
+                    <scope>provided</scope>
+                    <version>3.3.4</version>
+                </dependency>
+                <dependency>
+                    <groupId>org.apache.hive</groupId>
+                    <artifactId>hive-beeline</artifactId>
+                    <scope>provided</scope>
+                    <version>2.3.9</version>
+                </dependency>
+                <dependency>
+                    <groupId>org.apache.hive</groupId>
+                    <artifactId>hive-cli</artifactId>
+                    <scope>provided</scope>
+                    <version>2.3.9</version>
+                </dependency>
+                <dependency>
+                    <groupId>org.apache.hive</groupId>
+                    <artifactId>hive-common</artifactId>
+                    <scope>provided</scope>
+                    <version>2.3.9</version>
+                </dependency>
+                <dependency>
+                    <groupId>org.apache.hive</groupId>
+                    <artifactId>hive-exec</artifactId>
+                    <scope>provided</scope>
+                    <version>2.3.9</version>
+                    <classifier>core</classifier>
+                </dependency>
+                <dependency>
+                    <groupId>org.apache.hive</groupId>
+                    <artifactId>hive-jdbc</artifactId>
+                    <scope>provided</scope>
+                    <version>2.3.9</version>
+                </dependency>
+                <dependency>
+                    <groupId>org.apache.hive</groupId>
+                    <artifactId>hive-llap-common</artifactId>
+                    <scope>provided</scope>
+                    <version>2.3.9</version>
+                </dependency>
+                <dependency>
+                    <groupId>org.apache.hive</groupId>
+                    <artifactId>hive-metastore</artifactId>
+                    <scope>provided</scope>
+                    <version>2.3.9</version>
+                </dependency>
+                <dependency>
+                    <groupId>org.apache.hive</groupId>
+                    <artifactId>hive-serde</artifactId>
+                    <scope>provided</scope>
+                    <version>2.3.9</version>
+                </dependency>
+                <dependency>
+                    <groupId>org.apache.hive</groupId>
+                    <artifactId>hive-service-rpc</artifactId>
+                    <scope>provided</scope>
+                    <version>3.1.3</version>
+                </dependency>
+                <dependency>
+                    <groupId>org.apache.hive.shims</groupId>
+                    <artifactId>hive-shims-0.23</artifactId>
+                    <scope>provided</scope>
+                    <version>2.3.9</version>
+                </dependency>
+                <dependency>
+                    <groupId>org.apache.hive</groupId>
+                    <artifactId>hive-shims</artifactId>
+                    <scope>provided</scope>
+                    <version>2.3.9</version>
+                </dependency>
+                <dependency>
+                    <groupId>org.apache.hive.shims</groupId>
+                    <artifactId>hive-shims-common</artifactId>
+                    <scope>provided</scope>
+                    <version>2.3.9</version>
+                </dependency>
+                <dependency>
+                    <groupId>org.apache.hive.shims</groupId>
+                    <artifactId>hive-shims-scheduler</artifactId>
+                    <scope>provided</scope>
+                    <version>2.3.9</version>
+                </dependency>
+                <dependency>
+                    <groupId>org.apache.hive</groupId>
+                    <artifactId>hive-storage-api</artifactId>
+                    <scope>provided</scope>
+                    <version>2.8.1</version>
+                </dependency>
+                <dependency>
+                    <groupId>com.sun.istack</groupId>
+                    <artifactId>istack-commons-runtime</artifactId>
+                    <scope>provided</scope>
+                    <version>3.0.8</version>
+                </dependency>
+                <dependency>
+                    <groupId>com.fasterxml.jackson.dataformat</groupId>
+                    <artifactId>jackson-dataformat-yaml</artifactId>
+                    <scope>provided</scope>
+                    <version>2.14.2</version>
+                </dependency>
+                <dependency>
+                    <groupId>com.fasterxml.jackson.datatype</groupId>
+                    <artifactId>jackson-datatype-jsr310</artifactId>
+                    <scope>provided</scope>
+                    <version>2.14.2</version>
+                </dependency>
+                <dependency>
+                    <groupId>jakarta.annotation</groupId>
+                    <artifactId>jakarta.annotation-api</artifactId>
+                    <scope>provided</scope>
+                    <version>1.3.5</version>
+                </dependency>
+                <dependency>
+                    <groupId>org.glassfish.hk2.external</groupId>
+                    <artifactId>jakarta.inject</artifactId>
+                    <scope>provided</scope>
+                    <version>2.6.1</version>
+                </dependency>
+                <dependency>
+                    <groupId>jakarta.servlet</groupId>
+                    <artifactId>jakarta.servlet-api</artifactId>
+                    <scope>provided</scope>
+                    <version>4.0.3</version>
+                </dependency>
+                <dependency>
+                    <groupId>jakarta.validation</groupId>
+                    <artifactId>jakarta.validation-api</artifactId>
+                    <scope>provided</scope>
+                    <version>2.0.2</version>
+                </dependency>
+                <dependency>
+                    <groupId>jakarta.ws.rs</groupId>
+                    <artifactId>jakarta.ws.rs-api</artifactId>
+                    <scope>provided</scope>
+                    <version>2.1.6</version>
+                </dependency>
+                <dependency>
+                    <groupId>jakarta.xml.bind</groupId>
+                    <artifactId>jakarta.xml.bind-api</artifactId>
+                    <scope>provided</scope>
+                    <version>2.3.2</version>
+                </dependency>
+                <dependency>
+                    <groupId>org.datanucleus</groupId>
+                    <artifactId>javax.jdo</artifactId>
+                    <scope>provided</scope>
+                    <version>3.2.0-m3</version>
+                </dependency>
+                <dependency>
+                    <groupId>javolution</groupId>
+                    <artifactId>javolution</artifactId>
+                    <scope>provided</scope>
+                    <version>5.5.1</version>
+                </dependency>
+                <dependency>
+                    <groupId>org.glassfish.jaxb</groupId>
+                    <artifactId>jaxb-runtime</artifactId>
+                    <scope>provided</scope>
+                    <version>2.3.2</version>
+                </dependency>
+                <dependency>
+                    <groupId>javax.jdo</groupId>
+                    <artifactId>jdo-api</artifactId>
+                    <scope>provided</scope>
+                    <version>3.0.1</version>
+                </dependency>
+                <dependency>
+                    <groupId>org.glassfish.jersey.inject</groupId>
+                    <artifactId>jersey-hk2</artifactId>
+                    <scope>provided</scope>
+                    <version>2.36</version>
+                </dependency>
+                <dependency>
+                    <groupId>jline</groupId>
+                    <artifactId>jline</artifactId>
+                    <scope>provided</scope>
+                    <version>2.14.6</version>
+                </dependency>
+                <dependency>
+                    <groupId>org.jline</groupId>
+                    <artifactId>jline</artifactId>
+                    <scope>provided</scope>
+                    <version>3.21.0</version>
+                </dependency>
+                <dependency>
+                    <groupId>net.java.dev.jna</groupId>
+                    <artifactId>jna</artifactId>
+                    <scope>provided</scope>
+                    <version>5.9.0</version>
+                </dependency>
+                <dependency>
+                    <groupId>org.jodd</groupId>
+                    <artifactId>jodd-core</artifactId>
+                    <scope>provided</scope>
+                    <version>3.5.2</version>
+                </dependency>
+                <dependency>
+                    <groupId>net.sf.jpam</groupId>
+                    <artifactId>jpam</artifactId>
+                    <scope>provided</scope>
+                    <version>1.1</version>
+                </dependency>
+                <dependency>
+                    <groupId>com.tdunning</groupId>
+                    <artifactId>json</artifactId>
+                    <scope>provided</scope>
+                    <version>1.8</version>
+                </dependency>
+                <dependency>
+                    <groupId>javax.transaction</groupId>
+                    <artifactId>jta</artifactId>
+                    <scope>provided</scope>
+                    <version>1.1</version>
+                </dependency>
+                <dependency>
+                    <groupId>io.fabric8</groupId>
+                    <artifactId>kubernetes-client</artifactId>
+                    <scope>provided</scope>
+                    <version>6.4.1</version>
+                </dependency>
+                <dependency>
+                    <groupId>io.fabric8</groupId>
+                    <artifactId>kubernetes-client-api</artifactId>
+                    <scope>provided</scope>
+                    <version>6.4.1</version>
+                </dependency>
+                <dependency>
+                    <groupId>io.fabric8</groupId>
+                    <artifactId>kubernetes-httpclient-okhttp</artifactId>
+                    <scope>provided</scope>
+                    <version>6.4.1</version>
+                </dependency>
+                <dependency>
+                    <groupId>io.fabric8</groupId>
+                    <artifactId>kubernetes-model-admissionregistration</artifactId>
+                    <scope>provided</scope>
+                    <version>6.4.1</version>
+                </dependency>
+                <dependency>
+                    <groupId>io.fabric8</groupId>
+                    <artifactId>kubernetes-model-apiextensions</artifactId>
+                    <scope>provided</scope>
+                    <version>6.4.1</version>
+                </dependency>
+                <dependency>
+                    <groupId>io.fabric8</groupId>
+                    <artifactId>kubernetes-model-apps</artifactId>
+                    <scope>provided</scope>
+                    <version>6.4.1</version>
+                </dependency>
+                <dependency>
+                    <groupId>io.fabric8</groupId>
+                    <artifactId>kubernetes-model-autoscaling</artifactId>
+                    <scope>provided</scope>
+                    <version>6.4.1</version>
+                </dependency>
+                <dependency>
+                    <groupId>io.fabric8</groupId>
+                    <artifactId>kubernetes-model-batch</artifactId>
+                    <scope>provided</scope>
+                    <version>6.4.1</version>
+                </dependency>
+                <dependency>
+                    <groupId>io.fabric8</groupId>
+                    <artifactId>kubernetes-model-certificates</artifactId>
+                    <scope>provided</scope>
+                    <version>6.4.1</version>
+                </dependency>
+                <dependency>
+                    <groupId>io.fabric8</groupId>
+                    <artifactId>kubernetes-model-common</artifactId>
+                    <scope>provided</scope>
+                    <version>6.4.1</version>
+                </dependency>
+                <dependency>
+                    <groupId>io.fabric8</groupId>
+                    <artifactId>kubernetes-model-coordination</artifactId>
+                    <scope>provided</scope>
+                    <version>6.4.1</version>
+                </dependency>
+                <dependency>
+                    <groupId>io.fabric8</groupId>
+                    <artifactId>kubernetes-model-core</artifactId>
+                    <scope>provided</scope>
+                    <version>6.4.1</version>
+                </dependency>
+                <dependency>
+                    <groupId>io.fabric8</groupId>
+                    <artifactId>kubernetes-model-discovery</artifactId>
+                    <scope>provided</scope>
+                    <version>6.4.1</version>
+                </dependency>
+                <dependency>
+                    <groupId>io.fabric8</groupId>
+                    <artifactId>kubernetes-model-events</artifactId>
+                    <scope>provided</scope>
+                    <version>6.4.1</version>
+                </dependency>
+                <dependency>
+                    <groupId>io.fabric8</groupId>
+                    <artifactId>kubernetes-model-extensions</artifactId>
+                    <scope>provided</scope>
+                    <version>6.4.1</version>
+                </dependency>
+                <dependency>
+                    <groupId>io.fabric8</groupId>
+                    <artifactId>kubernetes-model-flowcontrol</artifactId>
+                    <scope>provided</scope>
+                    <version>6.4.1</version>
+                </dependency>
+                <dependency>
+                    <groupId>io.fabric8</groupId>
+                    <artifactId>kubernetes-model-gatewayapi</artifactId>
+                    <scope>provided</scope>
+                    <version>6.4.1</version>
+                </dependency>
+                <dependency>
+                    <groupId>io.fabric8</groupId>
+                    <artifactId>kubernetes-model-metrics</artifactId>
+                    <scope>provided</scope>
+                    <version>6.4.1</version>
+                </dependency>
+                <dependency>
+                    <groupId>io.fabric8</groupId>
+                    <artifactId>kubernetes-model-networking</artifactId>
+                    <scope>provided</scope>
+                    <version>6.4.1</version>
+                </dependency>
+                <dependency>
+                    <groupId>io.fabric8</groupId>
+                    <artifactId>kubernetes-model-node</artifactId>
+                    <scope>provided</scope>
+                    <version>6.4.1</version>
+                </dependency>
+                <dependency>
+                    <groupId>io.fabric8</groupId>
+                    <artifactId>kubernetes-model-policy</artifactId>
+                    <scope>provided</scope>
+                    <version>6.4.1</version>
+                </dependency>
+                <dependency>
+                    <groupId>io.fabric8</groupId>
+                    <artifactId>kubernetes-model-rbac</artifactId>
+                    <scope>provided</scope>
+                    <version>6.4.1</version>
+                </dependency>
+                <dependency>
+                    <groupId>io.fabric8</groupId>
+                    <artifactId>kubernetes-model-scheduling</artifactId>
+                    <scope>provided</scope>
+                    <version>6.4.1</version>
+                </dependency>
+                <dependency>
+                    <groupId>io.fabric8</groupId>
+                    <artifactId>kubernetes-model-storageclass</artifactId>
+                    <scope>provided</scope>
+                    <version>6.4.1</version>
+                </dependency>
+                <dependency>
+                    <groupId>dev.ludovic.netlib</groupId>
+                    <artifactId>lapack</artifactId>
+                    <scope>provided</scope>
+                    <version>3.0.3</version>
+                </dependency>
+                <dependency>
+                    <groupId>org.apache.thrift</groupId>
+                    <artifactId>libfb303</artifactId>
+                    <scope>provided</scope>
+                    <version>0.9.3</version>
+                </dependency>
+                <dependency>
+                    <groupId>org.apache.thrift</groupId>
+                    <artifactId>libthrift</artifactId>
+                    <scope>provided</scope>
+                    <version>0.12.0</version>
+                </dependency>
+                <dependency>
+                    <groupId>org.apache.logging.log4j</groupId>
+                    <artifactId>log4j-1.2-api</artifactId>
+                    <scope>provided</scope>
+                    <version>2.19.0</version>
+                </dependency>
+                <dependency>
+                    <groupId>org.apache.logging.log4j</groupId>
+                    <artifactId>log4j-api</artifactId>
+                    <scope>provided</scope>
+                    <version>2.19.0</version>
+                </dependency>
+                <dependency>
+                    <groupId>org.apache.logging.log4j</groupId>
+                    <artifactId>log4j-core</artifactId>
+                    <scope>provided</scope>
+                    <version>2.19.0</version>
+                </dependency>
+                <dependency>
+                    <groupId>org.apache.logging.log4j</groupId>
+                    <artifactId>log4j-slf4j2-impl</artifactId>
+                    <scope>provided</scope>
+                    <version>2.19.0</version>
+                </dependency>
+                <dependency>
+                    <groupId>com.squareup.okhttp3</groupId>
+                    <artifactId>logging-interceptor</artifactId>
+                    <scope>provided</scope>
+                    <version>3.12.12</version>
+                </dependency>
+                <dependency>
+                    <groupId>org.apache.mesos</groupId>
+                    <artifactId>mesos</artifactId>
+                    <scope>provided</scope>
+                    <version>1.4.3</version>
+                    <classifier>shaded-protobuf</classifier>
+                </dependency>
+                <dependency>
+                    <groupId>io.dropwizard.metrics</groupId>
+                    <artifactId>metrics-jmx</artifactId>
+                    <scope>provided</scope>
+                    <version>4.2.15</version>
+                </dependency>
+                <dependency>
+                    <groupId>io.netty</groupId>
+                    <artifactId>netty-buffer</artifactId>
+                    <scope>provided</scope>
+                    <version>4.1.87.Final</version>
+                </dependency>
+                <dependency>
+                    <groupId>io.netty</groupId>
+                    <artifactId>netty-codec</artifactId>
+                    <scope>provided</scope>
+                    <version>4.1.87.Final</version>
+                </dependency>
+                <dependency>
+                    <groupId>io.netty</groupId>
+                    <artifactId>netty-codec-http</artifactId>
+                    <scope>provided</scope>
+                    <version>4.1.87.Final</version>
+                </dependency>
+                <dependency>
+                    <groupId>io.netty</groupId>
+                    <artifactId>netty-codec-http2</artifactId>
+                    <scope>provided</scope>
+                    <version>4.1.87.Final</version>
+                </dependency>
+                <dependency>
+                    <groupId>io.netty</groupId>
+                    <artifactId>netty-codec-socks</artifactId>
+                    <scope>provided</scope>
+                    <version>4.1.87.Final</version>
+                </dependency>
+                <dependency>
+                    <groupId>io.netty</groupId>
+                    <artifactId>netty-common</artifactId>
+                    <scope>provided</scope>
+                    <version>4.1.87.Final</version>
+                </dependency>
+                <dependency>
+                    <groupId>io.netty</groupId>
+                    <artifactId>netty-handler</artifactId>
+                    <scope>provided</scope>
+                    <version>4.1.87.Final</version>
+                </dependency>
+                <dependency>
+                    <groupId>io.netty</groupId>
+                    <artifactId>netty-handler-proxy</artifactId>
+                    <scope>provided</scope>
+                    <version>4.1.87.Final</version>
+                </dependency>
+                <dependency>
+                    <groupId>io.netty</groupId>
+                    <artifactId>netty-resolver</artifactId>
+                    <scope>provided</scope>
+                    <version>4.1.87.Final</version>
+                </dependency>
+                <dependency>
+                    <groupId>io.netty</groupId>
+                    <artifactId>netty-transport</artifactId>
+                    <scope>provided</scope>
+                    <version>4.1.87.Final</version>
+                </dependency>
+                <dependency>
+                    <groupId>io.netty</groupId>
+                    <artifactId>netty-transport-classes-epoll</artifactId>
+                    <scope>provided</scope>
+                    <version>4.1.87.Final</version>
+                </dependency>
+                <dependency>
+                    <groupId>io.netty</groupId>
+                    <artifactId>netty-transport-classes-kqueue</artifactId>
+                    <scope>provided</scope>
+                    <version>4.1.87.Final</version>
+                </dependency>
+                <dependency>
+                    <groupId>io.netty</groupId>
+                    <artifactId>netty-transport-native-epoll</artifactId>
+                    <scope>provided</scope>
+                    <version>4.1.87.Final</version>
+                    <classifier>linux-aarch_64</classifier>
+                </dependency>
+                <dependency>
+                    <groupId>io.netty</groupId>
+                    <artifactId>netty-transport-native-epoll</artifactId>
+                    <scope>provided</scope>
+                    <version>4.1.87.Final</version>
+                    <classifier>linux-x86_64</classifier>
+                </dependency>
+                <dependency>
+                    <groupId>io.netty</groupId>
+                    <artifactId>netty-transport-native-kqueue</artifactId>
+                    <scope>provided</scope>
+                    <version>4.1.87.Final</version>
+                    <classifier>osx-aarch_64</classifier>
+                </dependency>
+                <dependency>
+                    <groupId>io.netty</groupId>
+                    <artifactId>netty-transport-native-kqueue</artifactId>
+                    <scope>provided</scope>
+                    <version>4.1.87.Final</version>
+                    <classifier>osx-x86_64</classifier>
+                </dependency>
+                <dependency>
+                    <groupId>io.netty</groupId>
+                    <artifactId>netty-transport-native-unix-common</artifactId>
+                    <scope>provided</scope>
+                    <version>4.1.87.Final</version>
+                </dependency>
+                <dependency>
+                    <groupId>com.squareup.okhttp3</groupId>
+                    <artifactId>okhttp</artifactId>
+                    <scope>provided</scope>
+                    <version>3.12.12</version>
+                </dependency>
+                <dependency>
+                    <groupId>com.squareup.okio</groupId>
+                    <artifactId>okio</artifactId>
+                    <scope>provided</scope>
+                    <version>1.17.6</version>
+                </dependency>
+                <dependency>
+                    <groupId>net.sf.opencsv</groupId>
+                    <artifactId>opencsv</artifactId>
+                    <scope>provided</scope>
+                    <version>2.3</version>
+                </dependency>
+                <dependency>
+                    <groupId>org.apache.parquet</groupId>
+                    <artifactId>parquet-format-structures</artifactId>
+                    <scope>provided</scope>
+                    <version>1.12.3</version>
+                </dependency>
+                <dependency>
+                    <groupId>net.razorvine</groupId>
+                    <artifactId>pickle</artifactId>
+                    <scope>provided</scope>
+                    <version>1.3</version>
+                </dependency>
+                <dependency>
+                    <groupId>org.rocksdb</groupId>
+                    <artifactId>rocksdbjni</artifactId>
+                    <scope>provided</scope>
+                    <version>7.9.2</version>
+                </dependency>
+                <dependency>
+                    <groupId>stax</groupId>
+                    <artifactId>stax-api</artifactId>
+                    <scope>provided</scope>
+                    <version>1.0.1</version>
+                </dependency>
+                <dependency>
+                    <groupId>net.sf.supercsv</groupId>
+                    <artifactId>super-csv</artifactId>
+                    <scope>provided</scope>
+                    <version>2.2.0</version>
+                </dependency>
+                <dependency>
+                    <groupId>org.threeten</groupId>
+                    <artifactId>threeten-extra</artifactId>
+                    <scope>provided</scope>
+                    <version>1.7.1</version>
+                </dependency>
+                <dependency>
+                    <groupId>com.google.crypto.tink</groupId>
+                    <artifactId>tink</artifactId>
+                    <scope>provided</scope>
+                    <version>1.7.0</version>
+                </dependency>
+                <dependency>
+                    <groupId>javax.transaction</groupId>
+                    <artifactId>transaction-api</artifactId>
+                    <scope>provided</scope>
+                    <version>1.1</version>
+                </dependency>
+                <dependency>
+                    <groupId>org.apache.xbean</groupId>
+                    <artifactId>xbean-asm9-shaded</artifactId>
+                    <scope>provided</scope>
+                    <version>4.22</version>
+                </dependency>
+                <dependency>
+                    <groupId>io.fabric8</groupId>
+                    <artifactId>zjsonpatch</artifactId>
+                    <scope>provided</scope>
+                    <version>0.3.0</version>
+                </dependency>
+                <dependency>
+                    <groupId>org.apache.zookeeper</groupId>
+                    <artifactId>zookeeper-jute</artifactId>
+                    <scope>provided</scope>
+                    <version>3.6.3</version>
+                </dependency>
         </dependencies>
     </dependencyManagement>
     <build>
