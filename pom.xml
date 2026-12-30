@@ -128,12 +128,12 @@
 
         <spark-excel.version>${spark-excel-2x.version}</spark-excel.version>
         <spark-excel-2x.version>0.13.7</spark-excel-2x.version>
-        <spark-excel-30.version>${spark-30.version}_0.20.4</spark-excel-30.version>
-        <spark-excel-31.version>${spark-31.version}_0.20.4</spark-excel-31.version>
-        <spark-excel-32.version>${spark-32.version}_0.20.4</spark-excel-32.version>
-        <spark-excel-33.version>${spark-33.version}_0.20.4</spark-excel-33.version>
-        <spark-excel-34.version>${spark-34.version}_0.20.4</spark-excel-34.version>
-        <spark-excel-35.version>${spark-35.version}_0.20.4</spark-excel-35.version>
+        <spark-excel-30.version>3.0.3_0.20.4</spark-excel-30.version>
+        <spark-excel-31.version>3.1.3_0.20.4</spark-excel-31.version>
+        <spark-excel-32.version>3.2.4_0.20.4</spark-excel-32.version>
+        <spark-excel-33.version>3.3.4_0.20.4</spark-excel-33.version>
+        <spark-excel-34.version>3.4.3_0.20.4</spark-excel-34.version>
+        <spark-excel-35.version>3.5.1_0.20.4</spark-excel-35.version>
 
         <!-- Spark XML -->
 
@@ -172,6 +172,15 @@
         <scala_2.12.version>2.12.21</scala_2.12.version>
         <scala_2.13.version>2.13.18</scala_2.13.version>
 
+        <!-- Scala-Spark compatibility matrix -->
+
+        <scala_2.11.spark_ver.regex>2\.[2-4]</scala_2.11.spark_ver.regex>
+        <scala_2.12.spark_ver.regex>2\.4|3\.[0-5]</scala_2.12.spark_ver.regex>
+        <scala_2.13.spark_ver.regex>3\.[4-5]</scala_2.13.spark_ver.regex>
+
+        <scala-spark.compatibility>${scala.binary.version}:${spark.version}</scala-spark.compatibility>
+        <scala-spark.compatibility.regex>(2\.11:(${scala_2.11.spark_ver.regex})|2\.12:(${scala_2.12.spark_ver.regex})|2\.13:(${scala_2.13.spark_ver.regex}))\..+</scala-spark.compatibility.regex>
+
         <!-- Controlled by `scala-cross-build` plugin -->
         <scala.version>2.12.21</scala.version>
         <scala.binary.version>2.12</scala.binary.version>
@@ -193,6 +202,31 @@
 
     <build>
         <plugins>
+
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-enforcer-plugin</artifactId>
+                <version>3.5.0</version>
+                <inherited>false</inherited>
+                <executions>
+                    <execution>
+                        <id>require-supported-scala-spark-combination</id>
+                        <phase>validate</phase>
+                        <goals>
+                            <goal>enforce</goal>
+                        </goals>
+                        <configuration>
+                            <rules>
+                                <requireProperty>
+                                    <property>scala-spark.compatibility</property>
+                                    <regex>${scala-spark.compatibility.regex}</regex>
+                                    <regexMessage>Spark ${spark.version} is not supported with Scala ${scala.binary.version}. See the scala_*.spark_ver.regex properties in pom.xml.</regexMessage>
+                                </requireProperty>
+                            </rules>
+                        </configuration>
+                    </execution>
+                </executions>
+            </plugin>
 
             <!-- Scala cross-build -->
 
@@ -735,33 +769,15 @@
                 <mongo-spark-connector.version>${mongo-spark-connector_2.13.version}</mongo-spark-connector.version>
                 <scalaj-http.version>${scalaj-http_2.13.version}</scalaj-http.version>
 
-                <!--
-                    Default Spark stack for Scala 2.13 (mirrors the `spark-3.2` profile).
-                    Spark 3.2 is the oldest Spark version that is published for Scala 2.13.
-                -->
+                <!-- Spark 3.4 is the oldest supported Spark version for Scala 2.13. -->
 
-                <spark.version>${spark-32.version}</spark.version>
-                <delta.version>${delta-32.version}</delta.version>
+                <spark.version>${spark-34.version}</spark.version>
+                <delta.version>${delta-34.version}</delta.version>
                 <guava.version>${guava-3x.version}</guava.version>
-                <spark-excel.version>${spark-excel-32.version}</spark-excel.version>
-
-                <!-- deviates from the `spark-3.2` profile: 3.4.1 is the oldest one published for Scala 2.13 -->
-
+                <spark-excel.version>${spark-excel-34.version}</spark-excel.version>
                 <cassandra-connector.version>${cassandra-connector-34.version}</cassandra-connector.version>
-
-                <!--
-                    Overrides for the explicitly activated `spark-*` profiles,
-                    where the default connector versions are not published for Scala 2.13.
-                -->
-
-                <cassandra-connector-32.version>${cassandra-connector-34.version}</cassandra-connector-32.version>
-                <cassandra-connector-33.version>${cassandra-connector-34.version}</cassandra-connector-33.version>
-                <spark-excel-34.version>3.4.3_0.20.4</spark-excel-34.version>
-                <spark-excel-35.version>3.5.1_0.20.4</spark-excel-35.version>
             </properties>
             <modules>
-                <module>bundle-3.2</module>
-                <module>bundle-3.3</module>
                 <module>bundle-3.4</module>
                 <module>bundle-3.5</module>
             </modules>

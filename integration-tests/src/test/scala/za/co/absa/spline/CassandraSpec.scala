@@ -16,12 +16,13 @@
 
 package za.co.absa.spline
 
+import com.datastax.driver.core.Cluster
 import org.apache.spark.SPARK_VERSION
 import org.apache.spark.sql.types.{IntegerType, StringType, StructField, StructType}
 import org.apache.spark.sql.{DataFrame, Row, SaveMode}
 import org.scalatest.flatspec.AsyncFlatSpec
 import org.scalatest.matchers.should.Matchers
-import org.testcontainers.containers.CassandraContainer
+import org.testcontainers.cassandra.CassandraContainer
 import za.co.absa.commons.scalatest.ConditionalTestTags.ignoreIf
 import za.co.absa.spline.commons.io.TempDirectory
 import za.co.absa.spline.commons.version.Version.VersionStringInterpolator
@@ -50,9 +51,15 @@ class CassandraSpec
           val keyspace = "test_keyspace"
           val table = "test_table"
 
-          Using.resource(container.getCluster.connect()) { session =>
-            session.execute(s"CREATE KEYSPACE IF NOT EXISTS $keyspace  WITH replication = {'class':'SimpleStrategy', 'replication_factor':1};")
-            session.execute(s"CREATE TABLE IF NOT EXISTS $keyspace.$table (id INT, name TEXT, PRIMARY KEY (id))")
+          Using.resource(Cluster.builder()
+            .addContactPoint(container.getHost)
+            .withPort(container.getFirstMappedPort)
+            .withoutJMXReporting()
+            .build()) { cluster =>
+            Using.resource(cluster.connect()) { session =>
+              session.execute(s"CREATE KEYSPACE IF NOT EXISTS $keyspace  WITH replication = {'class':'SimpleStrategy', 'replication_factor':1};")
+              session.execute(s"CREATE TABLE IF NOT EXISTS $keyspace.$table (id INT, name TEXT, PRIMARY KEY (id))")
+            }
           }
 
           val testData: DataFrame = {
@@ -93,10 +100,6 @@ class CassandraSpec
 
   it should "support Cassandra on Spark 3.0 and higher" taggedAs
     ignoreIf(ver"$SPARK_VERSION" < ver"3.0.0") in {
-    assume(
-      !scala.util.Properties.versionNumberString.startsWith("2.13.") || ver"$SPARK_VERSION" >= ver"3.4.0",
-      "The oldest Spark Cassandra Connector published for Scala 2.13 (3.4.1) is binary incompatible with Spark < 3.4")
-
     usingResource(new CassandraContainer("cassandra:3.11.2")) { container =>
       container.start()
 
@@ -109,9 +112,15 @@ class CassandraSpec
           val keyspace = "test_keyspace"
           val table = "test_table"
 
-          Using.resource(container.getCluster.connect()) { session =>
-            session.execute(s"CREATE KEYSPACE IF NOT EXISTS $keyspace  WITH replication = {'class':'SimpleStrategy', 'replication_factor':1};")
-            session.execute(s"CREATE TABLE IF NOT EXISTS $keyspace.$table (id INT, name TEXT, PRIMARY KEY (id))")
+          Using.resource(Cluster.builder()
+            .addContactPoint(container.getHost)
+            .withPort(container.getFirstMappedPort)
+            .withoutJMXReporting()
+            .build()) { cluster =>
+            Using.resource(cluster.connect()) { session =>
+              session.execute(s"CREATE KEYSPACE IF NOT EXISTS $keyspace  WITH replication = {'class':'SimpleStrategy', 'replication_factor':1};")
+              session.execute(s"CREATE TABLE IF NOT EXISTS $keyspace.$table (id INT, name TEXT, PRIMARY KEY (id))")
+            }
           }
 
           val testData: DataFrame = {

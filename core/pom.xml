@@ -275,15 +275,15 @@
     <profiles>
 
         <!--
-            For Scala 2.13 the Core module is compiled against Spark 3.2,
-            as it's the oldest Spark version that is published for Scala 2.13.
-            The properties below must be aligned with ones from the Spark-3.2 profile.
+            For Scala 2.13 the Core module is compiled against Spark 3.4,
+            as it's the oldest supported Spark version for Scala 2.13.
+            The properties below must be aligned with ones from the Spark-3.4 profile.
         -->
 
         <profile>
             <id>scala-2.13</id>
             <properties>
-                <spark.version>${spark-32.version}</spark.version>
+                <spark.version>${spark-34.version}</spark.version>
                 <cassandra-connector.version>${cassandra-connector-34.version}</cassandra-connector.version>
             </properties>
         </profile>

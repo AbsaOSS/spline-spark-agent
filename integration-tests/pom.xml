@@ -201,8 +201,8 @@
             <id>scala-2.13</id>
             <properties>
                 <elasticsearch.spark.sufix>30</elasticsearch.spark.sufix>
-                <iceberg.spark.sufix>3.2</iceberg.spark.sufix>
-                <iceberg.version>1.4.3</iceberg.version>
+                <iceberg.spark.sufix>3.4</iceberg.spark.sufix>
+                <iceberg.version>1.6.0</iceberg.version>
             </properties>
 
             <!--

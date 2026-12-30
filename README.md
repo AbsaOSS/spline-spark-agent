@@ -67,12 +67,13 @@ versions is dropped, we'll increment the _Major_ version component.
 
 ### Spark / Scala version compatibility matrix
 
-|                        |         Scala 2.11         | Scala 2.12 |
-|------------------------|:--------------------------:|:----------:|
-| **Spark 2.2**          | (no SQL; no codeless init) |  &mdash;   |
-| **Spark 2.3**          |     (no Delta support)     |  &mdash;   |
-| **Spark 2.4**          |            Yes             |    Yes     |
-| **Spark 3.0 or newer** |          &mdash;           |    Yes     |
+|                  |         Scala 2.11         | Scala 2.12 | Scala 2.13 |
+|------------------|:--------------------------:|:----------:|:----------:|
+| **Spark 2.2**    | (no SQL; no codeless init) |  &mdash;   |  &mdash;   |
+| **Spark 2.3**    |     (no Delta support)     |  &mdash;   |  &mdash;   |
+| **Spark 2.4**    |            Yes             |    Yes     |  &mdash;   |
+| **Spark 3.0–3.3** |          &mdash;          |    Yes     |  &mdash;   |
+| **Spark 3.4–3.5** |          &mdash;          |    Yes     |    Yes     |
 
 <a id="usage"></a>
 
@@ -800,8 +801,8 @@ Java version: 1.8.0_302, vendor: Red Hat, Inc., runtime: /usr/lib/jvm/java-1.8.0
 
 There are several maven profiles that makes it easy to build the project with different versions of Spark and Scala.
 
-- Scala profiles: `scala-2.11`, `scala-2.12` (default)
-- Spark profiles: `spark-2.2`, `spark-2.3`, `spark-2.4` (default), `spark-3.0`, `spark-3.1`, `spark-3.2`, `spark-3.3`
+- Scala profiles: `scala-2.11`, `scala-2.12` (default), `scala-2.13` (Spark 3.4–3.5)
+- Spark profiles: `spark-2.2`, `spark-2.3`, `spark-2.4` (default), `spark-3.0`, `spark-3.1`, `spark-3.2`, `spark-3.3`, `spark-3.4`, `spark-3.5`
 
 For example, to build an agent for Spark 2.4 and Scala 2.11:
 
