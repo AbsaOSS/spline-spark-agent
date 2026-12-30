@@ -25,6 +25,7 @@ MVN_ARGS ?=
 
 SCALA_VERSIONS        := 2.11 2.12 2.13
 DEFAULT_SCALA_VERSION := 2.12
+SCALA_BINARY_VERSION ?= $(shell sed -n 's|^[[:space:]]*<scala.binary.version>\([^<]*\)</scala.binary.version>.*|\1|p' pom.xml | head -n 1)
 
 SCALA_TARGETS := $(addprefix scala\:,$(SCALA_VERSIONS))
 BUILD_TARGETS := $(addprefix build\:,$(SCALA_VERSIONS))
@@ -56,7 +57,7 @@ clean:
 	$(MVN) clean $(MVN_ARGS)
 
 build:
-	$(MVN) install $(MVN_ARGS)
+	$(MVN) install -Pscala-$(SCALA_BINARY_VERSION) $(MVN_ARGS)
 
 # Switch the Scala version in all pom.xml files.
 # Module target dirs are wiped first, as they hold artifacts of the previous Scala version.
