@@ -92,7 +92,7 @@
         <spark-32.version>3.2.4</spark-32.version>
         <spark-33.version>3.3.4</spark-33.version>
         <spark-34.version>3.4.4</spark-34.version>
-        <spark-35.version>3.5.9</spark-35.version>
+        <spark-35.version>3.5.1</spark-35.version>
 
         <!-- Delta -->
 
@@ -147,7 +147,7 @@
         <mongo-spark-connector.version>${mongo-spark-connector_2.12.version}</mongo-spark-connector.version>
         <mongo-spark-connector_2.11.version>2.4.1</mongo-spark-connector_2.11.version>
         <mongo-spark-connector_2.12.version>2.4.1</mongo-spark-connector_2.12.version>
-        <mongo-spark-connector_2.13.version>10.1.1</mongo-spark-connector_2.13.version>
+        <mongo-spark-connector_2.13.version>10.3.0</mongo-spark-connector_2.13.version>
 
         <!-- Scalaj HTTP -->
 
