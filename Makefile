@@ -24,17 +24,16 @@ MVN_ARGS ?= -T 1C
 SKIP_TESTS ?= 0
 
 SCALA_VERSIONS        := $(shell sed -n 's|^[[:space:]]*<id>scala-\([0-9.]*\)</id>.*|\1|p' pom.xml)
-SCALA_DEFAULT_VERSION := $(shell sed -n 's|^[[:space:]]*<default.scala.binary.version>\([^<]*\)</default.scala.binary.version>.*|\1|p' pom.xml | head -n 1)
 SCALA_BINARY_VERSION ?= $(shell sed -n 's|^[[:space:]]*<scala.binary.version>\([^<]*\)</scala.binary.version>.*|\1|p' pom.xml | head -n 1)
 
 SCALA_TARGETS := $(addprefix scala\:,$(SCALA_VERSIONS))
 
-# Directories of all Maven modules (used for pre-build cleaning)
-MODULE_DIRS = $(shell find . -type f -name pom.xml -printf '%h\n')
+# Directories of all Maven modules
+MODULE_DIRS = $(shell find . -type f -name pom.xml -exec dirname {} \;)
 
 .DEFAULT_GOAL := help
 .NOTPARALLEL:
-.PHONY: help clean clean\:all build build\:all scala\:default $(SCALA_TARGETS)
+.PHONY: help clean clean\:all build build\:all scala\:restore $(SCALA_TARGETS)
 
 help:
 	@echo "Usage: make <target> [SKIP_TESTS=1] [MVN_ARGS='...']"
@@ -43,13 +42,13 @@ help:
 	@echo
 	@echo "  clean          mvn clean (with the Scala version currently set in the POMs)"
 	@echo "  clean:all      mvn clean for all modules, regardless of the current Scala version"
-	@echo "  build          mvn install (with the Scala version currently set in the POMs)"
-	@echo "  build:all      build for all Scala versions, then restore the default ones"
-	@echo "  scala:<ver>    only switch the POMs to the given Scala version ($(SCALA_VERSIONS))"
-	@echo "  scala:default  restore the default Scala version specified in pom.xml ($(SCALA_DEFAULT_VERSION))"
+	@echo "  build          mvn install with the current Scala version, then collect JARs in dist/"
+	@echo "  build:all      build for all Scala versions, restoring POMs after each build"
+	@echo "  scala:<ver>    clean selected modules and switch POMs to Scala ($(SCALA_VERSIONS))"
+	@echo "  scala:restore  restore pom.xml files from the backups made before the latest switch"
 	@echo
 	@echo "Note: 'scala:<ver>' rewrites all pom.xml files in place."
-	@echo "      Run 'make scala:default' to restore the default ones."
+	@echo "      Run 'make scala:restore' before switching again to restore and remove backups."
 	@echo
 	@echo "Example: make clean build:all SKIP_TESTS=1"
 
@@ -61,16 +60,39 @@ clean\:all:
 
 build:
 	$(MVN) install -Pscala-$(SCALA_BINARY_VERSION) $(MVN_ARGS) $(if $(filter 1,$(SKIP_TESTS)),-DskipTests)
+	@mkdir -p dist
+	@for module in $(MODULE_DIRS); do \
+		for jar in "$$module"/target/*.jar; do \
+			[ -f "$$jar" ] || continue; \
+			case "$$jar" in */original-*) continue ;; esac; \
+			cp "$$jar" dist/ || exit 1; \
+		done; \
+	done
 
-scala\:default:
-	$(MVN) scala-cross-build:restore-version -Pall-modules
+scala\:restore:
+	@find . -type f -name pom.xml.bkp -exec sh -c '\
+		for backup do \
+			mv -f "$$backup" "$${backup%.bkp}" || exit 1; \
+		done' sh {} +
 
 # Switch the Scala version in all pom.xml files.
-# Module target dirs are wiped first, as they hold artifacts of the previous Scala version.
+# Selected module targets are cleaned first, as they hold artifacts of the previous Scala version.
 $(SCALA_TARGETS): scala\:%:
-	rm -rf $(addsuffix /target,$(MODULE_DIRS))
-	$(MVN) scala-cross-build:change-version -Pall-modules,scala-$*
+	@backups=$$(find . -name pom.xml.bkp -print) || exit 1; \
+	if [ -n "$$backups" ]; then \
+		echo "POM backups already exist. Run 'make scala:restore' before switching again." >&2; \
+		exit 1; \
+	fi
+	@$(MVN) clean -Pscala-$* $(MVN_ARGS)
+	@for module in $(MODULE_DIRS); do \
+		cp -p "$$module/pom.xml" "$$module/pom.xml.bkp" || exit 1; \
+	done
+	@$(MVN) scala-cross-build:change-version -Pscala-$*
 
 build\:all:
-	@for v in $(SCALA_VERSIONS); do $(MAKE) scala\:$$v || exit 1; $(MAKE) build || exit 1; done
-	@$(MAKE) scala\:default
+	@for v in $(SCALA_VERSIONS); do \
+		$(MAKE) scala\:$$v || exit 1; \
+		$(MAKE) build; build_status=$$?; \
+		$(MAKE) scala\:restore || exit 1; \
+		[ $$build_status -eq 0 ] || exit $$build_status; \
+	done
