@@ -1384,7 +1384,7 @@
                 <groupId>io.netty</groupId>
                 <artifactId>netty-codec</artifactId>
                 <scope>provided</scope>
-                <version>4.1.96.Final</version>
+                <version>4.1.136.Final</version>
             </dependency>
             <dependency>
                 <groupId>io.netty</groupId>
