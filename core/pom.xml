@@ -35,7 +35,7 @@
         <maven.build.timestamp.format>yyyy-MM-dd'T'HH:mm:ssX</maven.build.timestamp.format>
 
         <!--
-            The Core module is compiled against Spark 2.4.
+            The Core module is compiled against Spark 2.4 (see the `scala-2.13` profile below for Scala 2.13).
             To use correct dependencies (regardless of which Spark profile is currently activated),
             the following properties must be aligned with ones from the Spark-2.4 profile.
         -->
@@ -45,6 +45,16 @@
     </properties>
 
     <dependencies>
+        <!--
+            Declared explicitly (although inherited from the parent POM) to make it the first entry on the classpath.
+            Some third-party fat jars (e.g. `spark-excel` 0.18+) bundle their own, possibly older, copy of the Scala library,
+            which would otherwise shadow the real one.
+        -->
+        <dependency>
+            <groupId>org.scala-lang</groupId>
+            <artifactId>scala-library</artifactId>
+        </dependency>
+
         <dependency>
             <groupId>za.co.absa.spline.agent.spark</groupId>
             <artifactId>agent-commons_${scala.binary.version}</artifactId>
@@ -65,7 +75,6 @@
         <dependency>
             <groupId>org.scalaj</groupId>
             <artifactId>scalaj-http_${scala.binary.version}</artifactId>
-            <version>2.4.1</version>
         </dependency>
         <dependency>
             <groupId>io.github.classgraph</groupId>
@@ -75,7 +84,6 @@
         <dependency>
             <groupId>org.scala-graph</groupId>
             <artifactId>graph-core_${scala.binary.version}</artifactId>
-            <version>1.12.5</version>
         </dependency>
         <dependency>
             <groupId>com.fasterxml.uuid</groupId>
@@ -263,4 +271,21 @@
             </plugin>
         </plugins>
     </build>
+
+    <profiles>
+
+        <!--
+            For Scala 2.13 the Core module is compiled against Spark 3.4,
+            as it's the oldest supported Spark version for Scala 2.13.
+            The properties below must be aligned with ones from the Spark-3.4 profile.
+        -->
+
+        <profile>
+            <id>scala-2.13</id>
+            <properties>
+                <spark.version>${spark-34.version}</spark.version>
+                <cassandra-connector.version>${cassandra-connector-34.version}</cassandra-connector.version>
+            </properties>
+        </profile>
+    </profiles>
 </project>

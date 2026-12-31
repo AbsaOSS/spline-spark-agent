@@ -32,9 +32,20 @@
     <properties>
         <docker.imageName>spline-spark-agent</docker.imageName>
         <delta.artifactId>delta-core_${scala.binary.version}</delta.artifactId>
+        <spark-bigquery.version>0.22.1</spark-bigquery.version>
     </properties>
 
     <dependencies>
+        <!--
+            Declared explicitly (although inherited from the parent POM) to make it the first entry on the classpath.
+            Some third-party fat jars (e.g. `spark-excel` 0.18+) bundle their own, possibly older, copy of the Scala library,
+            which would otherwise shadow the real one.
+        -->
+        <dependency>
+            <groupId>org.scala-lang</groupId>
+            <artifactId>scala-library</artifactId>
+        </dependency>
+
         <dependency>
             <groupId>za.co.absa.spline.agent.spark</groupId>
             <artifactId>agent-core_${scala.binary.version}</artifactId>
@@ -76,7 +87,7 @@
         <dependency>
             <groupId>com.google.cloud.spark</groupId>
             <artifactId>spark-bigquery-with-dependencies_${scala.binary.version}</artifactId>
-            <version>0.22.1</version>
+            <version>${spark-bigquery.version}</version>
             <scope>runtime</scope>
         </dependency>
         <dependency>
@@ -135,6 +146,15 @@
     </build>
 
     <profiles>
+
+        <profile>
+            <id>scala-2.13</id>
+            <properties>
+                <!-- 0.27.0 is the oldest Spark BigQuery connector published for Scala 2.13 -->
+                <spark-bigquery.version>0.27.0</spark-bigquery.version>
+            </properties>
+        </profile>
+
         <profile>
             <id>google</id>
             <!-- the profile is required to run `BigQueryExample` -->

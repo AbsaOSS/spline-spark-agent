@@ -43,13 +43,16 @@ class XmlSpec extends AsyncFlatSpec
           spark.sqlContext.createDataFrame(rdd, schema)
         }
 
+        // Note: the `rootTag`/`rowTag` options are deliberately not used.
+        // Spark-XML 0.14+ (the only versions available for Scala 2.13) loses them on the write path,
+        // because it calls `toMap` on Spark's `CaseInsensitiveMap` which lowercases the option keys.
+        // The tag names are irrelevant for the lineage anyway.
+
         for {
           (plan1, _) <- captor.lineageOf {
             testData
               .write
               .format("xml")
-              .option("rootTag", "cities")
-              .option("rowTag", "city")
               .mode("overwrite")
               .save(filePath)
           }
@@ -58,7 +61,6 @@ class XmlSpec extends AsyncFlatSpec
             val df = spark
               .read
               .format("xml")
-              .option("rowTag", "city")
               .load(filePath)
 
             df.write.save(TempDirectory(pathOnly = true).deleteOnExit().asString)

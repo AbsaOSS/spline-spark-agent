@@ -80,3 +80,7 @@ metastore_db/
 
 # Project specific
 local/
+/dist/
+
+# AI tools
+/graphify-out/

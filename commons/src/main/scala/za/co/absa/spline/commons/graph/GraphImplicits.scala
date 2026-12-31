@@ -98,8 +98,10 @@ object GraphImplicits {
             val ord = g.NodeOrdering((a, b) => idOrdering.compare(selfIdFn(a.value), selfIdFn(b.value)))
             b ++= res.withLayerOrdering(ord).toOuter
             b.result()
-          case Left(cycleNode) =>
-            throw new IllegalArgumentException(s"Expected DAG but a cycle was detected on the node ID: ${selfIdFn(cycleNode.toOuter)}")
+          case Left(cause) =>
+            // `cause` is a cycle node in scala-graph 1.12.x and a `TopologicalSortFailure` in 1.13.x,
+            // so only its string representation can be used in a cross-compilable way.
+            throw new IllegalArgumentException(s"Expected DAG but a cycle was detected: $cause")
         }
       }
   }
