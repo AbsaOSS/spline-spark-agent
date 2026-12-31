@@ -783,7 +783,7 @@ Spline will pick it up automatically.
 
 ### Building for different Scala and Spark versions
 
-**Note:** The project requires Java version 1.8 (strictly) and [Apache Maven](https://maven.apache.org/) for building.
+**Note:** The project requires Java version 1.8 (strictly) and [Apache Maven](https://maven.apache.org/) 3.9.0 or later for building.
 
 Check the build environment:
 
@@ -794,7 +794,7 @@ mvn --version
 Verify that Maven is configured to run on Java 1.8. For example:
 
 ```
-Apache Maven 3.6.3 (Red Hat 3.6.3-8)
+Apache Maven 3.9.0
 Maven home: /usr/share/maven
 Java version: 1.8.0_302, vendor: Red Hat, Inc., runtime: /usr/lib/jvm/java-1.8.0-openjdk-1.8.0.302.b08-2.fc34.x86_64/jre
 ```
