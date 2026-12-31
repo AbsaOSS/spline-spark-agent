@@ -69,7 +69,7 @@ scala\:default:
 # Module target dirs are wiped first, as they hold artifacts of the previous Scala version.
 $(SCALA_TARGETS): scala\:%:
 	rm -rf $(addsuffix /target,$(MODULE_DIRS))
-	$(MVN) scala-cross-build:change-version -Pscala-$*
+	$(MVN) scala-cross-build:change-version -Pall-modules,scala-$*
 
 build\:all:
 	@for v in $(SCALA_VERSIONS); do $(MAKE) scala\:$$v || exit 1; $(MAKE) build || exit 1; done
