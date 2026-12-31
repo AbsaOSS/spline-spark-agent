@@ -198,6 +198,7 @@
         <module>core</module>
         <module>examples</module>
         <module>integration-tests</module>
+        <module>bundle-parent</module>
     </modules>
 
     <build>
@@ -679,6 +680,11 @@
     <profiles>
         <profile>
             <id>ossrh</id>
+            <activation>
+                <property>
+                    <name>ossrh</name>
+                </property>
+            </activation>
             <build>
                 <plugins>
                     <plugin>
