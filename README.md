@@ -38,6 +38,7 @@ The agent can be used with or without a Spline server, depending on your use cas
 * [Developer documentation](#dev-doc)
     * [Plugin API](#plugins)
     * [Building for different Scala and Spark versions](#building)
+    * [Real-Spark end-to-end testing](dev/e2e/README.md)
 * [References and Examples](#references)
 
 <!-- Added by: wajda, at: Fri 14 May 18:05:53 CEST 2021 -->

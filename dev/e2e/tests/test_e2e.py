@@ -1,0 +1,364 @@
+# Copyright 2026 ABSA Group Limited
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+import json
+import os
+import shlex
+import sys
+import tempfile
+import unittest
+import urllib.error
+from dataclasses import replace
+from pathlib import Path
+from unittest.mock import patch
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from discover import discover, select_binaries
+from lineage import parse_entities, summarize, validate_capture
+from report import collect_results, generate_report
+from run import Configuration, launch, load_configurations, run_suite, save, spark_command
+from workloads import create_fixtures, validate_outputs
+
+
+def configuration(root: Path, major: int) -> Configuration:
+    return Configuration(
+        id="dummy", spark_version="3.5.10", java_major=major, spark_home=root / "spark",
+        java_home=root / "java", bundle=root / "spark-3.5-spline-agent-bundle_2.13-1.0.jar",
+        examples=root / "examples_2.13-1.0.jar", connectors={}, hadoop_classpath=[],
+    )
+
+
+class LineageTests(unittest.TestCase):
+    def test_pretty_json_mixed_with_logs_and_repeated_read_sources(self) -> None:
+        source = {"id": "r", "inputSources": ["file:/dummy.csv"]}
+        plan = {
+            "id": "p", "operations": {"write": {"id": "w", "outputSource": "file:/out", "childIds": ["r"]},
+                                      "reads": [source], "other": []},
+        }
+        payload = json.dumps(plan, indent=2)
+        text = f"log\nExecutionPlan (apiVersion: 1.2):\n{payload}\nnoise\n"
+        text += 'ExecutionEvent (apiVersion: 1.2):\n{"planId":"p"}\nlast log'
+        entities, errors = parse_entities(text)
+        metrics = summarize(entities, errors)
+        self.assertEqual(metrics["anomalies"], [])
+        self.assertEqual((metrics["plans"], metrics["matched_events"]), (1, 1))
+        self.assertEqual(text[entities[0]["payload_offset"]:entities[0]["payload_end"]], payload)
+
+    def test_bad_entities_do_not_hide_later_records(self) -> None:
+        for payload in ("{}", "[]", '{"id":', "{garbled}"):
+            with self.subTest(payload=payload):
+                text = f"ExecutionPlan (apiVersion: 1.2):\n{payload}\n"
+                text += 'ExecutionEvent (apiVersion: 1.2):\n{"planId":"missing"}'
+                entities, errors = parse_entities(text)
+                self.assertEqual(len(errors), 1)
+                self.assertEqual(len(entities), 1)
+                self.assertEqual(summarize(entities, errors)["matched_events"], 0)
+
+    def test_malformed_plan_and_failed_event_are_anomalies_not_crashes(self) -> None:
+        text = 'ExecutionPlan (apiVersion: 1.2):\n{"id":"p","operations":{"reads":null}}\n'
+        text += 'ExecutionEvent (apiVersion: 1.2):\n{"planId":"p","error":{"message":"dummy"}}'
+        entities, errors = parse_entities(text)
+        metrics = summarize(entities, errors)
+        self.assertEqual(metrics["matched_events"], 0)
+        self.assertTrue(any("Malformed" in item for item in metrics["anomalies"]))
+
+    def test_missing_plan_id_cannot_be_a_successful_correlation(self) -> None:
+        entities, errors = parse_entities(
+            'ExecutionPlan (apiVersion: 1.2):\n{"operations":{}}\n'
+            'ExecutionEvent (apiVersion: 1.2):\n{"timestamp":1}'
+        )
+        self.assertEqual(summarize(entities, errors)["matched_events"], 0)
+
+    def test_non_string_event_reference_is_an_anomaly(self) -> None:
+        entities, errors = parse_entities('ExecutionEvent (apiVersion: 1.2):\n{"planId":[]}')
+        self.assertIn("Unmatched or unsuccessful execution event", summarize(entities, errors)["anomalies"])
+
+    def test_dangling_operation_reference_is_rejected(self) -> None:
+        entities, errors = parse_entities(
+            'ExecutionPlan (apiVersion: 1.2):\n'
+            '{"id":"p","operations":{"write":{"id":"w","outputSource":"file:/out","childIds":["absent"]}}}'
+        )
+        self.assertIn("Dangling immediate operation reference", summarize(entities, errors)["anomalies"])
+
+    def test_zero_exit_and_success_marker_cannot_hide_disabled_lineage(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            work = Path(temporary)
+            destination = work / "out"
+            destination.mkdir()
+            entities, errors = parse_entities(
+                'ExecutionPlan (apiVersion: 1.2):\n'
+                + json.dumps({
+                    "id": "p", "systemInfo": {"version": "3.5.10"}, "operations": {
+                        "write": {"id": "w", "outputSource": destination.as_uri(), "append": False,
+                                  "extra": {"destinationType": "parquet"}},
+                        "other": [{"id": "u", "name": "Union"}],
+                    },
+                })
+                + '\nExecutionEvent (apiVersion: 1.2):\n{"planId":"p"}'
+            )
+            failures, warnings = validate_capture(
+                entities, summarize(entities, errors),
+                "Spline successfully initialized. Spark Lineage tracking is ENABLED.\n"
+                "Spline initialization failed! Spark Lineage tracking is DISABLED.\nTemplate evaluation failed",
+                work, [destination], "UnionJob", "3.5.10",
+            )
+            self.assertTrue(any("failure" in failure for failure in failures))
+            self.assertEqual(len(warnings), 1)
+
+
+class RunnerTests(unittest.TestCase):
+    def test_relative_paths_and_scala_mismatch(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            path = root / "config.json"
+            entry = {
+                "id": "dummy", "spark_version": "3.5.10", "java_major": 17,
+                "spark_home": "spark", "java_home": "java",
+                "bundle": "spark-3.5-spline-agent-bundle_2.13-1.0.jar", "examples": "examples_2.13-1.0.jar",
+            }
+            save(path, {"configurations": [entry]})
+            self.assertEqual(load_configurations(path)[0].spark_home, (root / "spark").resolve())
+            entry["examples"] = "examples_2.12-1.0.jar"
+            save(path, {"configurations": [entry]})
+            with self.assertRaisesRegex(ValueError, "does not match"):
+                load_configurations(path)
+
+    def test_preflight_failure_preserves_every_selected_slot(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            results = run_suite([configuration(root, 17)], root / "result", ["Example1SuccessJob", "Example2Job"], 1)
+            slots = results["configurations"][0]["slots"]
+            self.assertEqual([slot["verdict"] for slot in slots], ["BLOCKED", "BLOCKED"])
+            with self.assertRaises(FileExistsError):
+                run_suite([configuration(root, 17)], root / "result", ["Example1SuccessJob"], 1)
+
+    def test_launch_isolated_environment_and_immutable_attempt(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            args = [sys.executable, "-c", "import os; print(os.environ.get('DUMMY_UNRELATED', 'absent'))"]
+            with patch.dict(os.environ, {"DUMMY_UNRELATED": "dummy"}):
+                result = launch(configuration(root, 17), root / "attempt", args, root / "work", 10)
+            self.assertEqual(result["exit_code"], 0)
+            self.assertEqual((root / "attempt/stdout.log").read_text().strip(), "absent")
+            with self.assertRaises(ValueError):
+                launch(configuration(root, 17), root / "attempt", args, root / "work", 10)
+
+    def test_interruption_preserves_unstarted_configurations(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            first = configuration(root, 17)
+            second = replace(first, id="second")
+            with patch("run.preflight", side_effect=KeyboardInterrupt):
+                with self.assertRaises(KeyboardInterrupt):
+                    run_suite([first, second], root / "output", ["UnionJob"], 1)
+            results = json.loads((root / "output/results.json").read_text())
+            self.assertEqual(len(results["configurations"]), 2)
+            self.assertEqual(results["configurations"][1]["slots"][0]["reason"], "Not executed")
+
+    def test_watchdog_terminates_launched_process(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            result = launch(
+                configuration(root, 17), root / "attempt", [sys.executable, "-c", "import time; time.sleep(30)"],
+                root / "work", 1,
+            )
+            self.assertTrue(result["timed_out"])
+            pid = json.loads((root / "attempt/process.json").read_text())["pid"]
+            with self.assertRaises(ProcessLookupError):
+                os.kill(pid, 0)
+
+    def test_java8_does_not_receive_java17_module_options(self) -> None:
+        root = Path("/dummy")
+        for major in (8, 17):
+            command = spark_command(configuration(root, major), root / "work")
+            options = command[command.index("--driver-java-options") + 1]
+            self.assertEqual("--add-opens" in options, major == 17)
+            self.assertIn("-Djava.io.tmpdir=", options)
+
+    def test_binary_inventory_does_not_invent_scala_variants(self) -> None:
+        names = (
+            "spark-2.4.8-bin-hadoop2.7.tgz", "spark-2.4.8-bin-without-hadoop.tgz",
+            "spark-2.4.8-bin-without-hadoop-scala-2.12.tgz", "spark-2.4.8.tgz",
+        )
+        html = "".join(f'<a href="{name}">{name}</a>' for name in names)
+        self.assertEqual(select_binaries(html, "2.4.8", "2.12"), ["spark-2.4.8-bin-without-hadoop-scala-2.12.tgz"])
+        self.assertEqual(len(select_binaries(html, "2.4.8", "2.11")), 2)
+
+    def test_discovery_uses_current_server_when_latest_patch_is_not_archived(self) -> None:
+        archive = "https://archive.apache.org/dist/spark/"
+        current = "https://downloads.apache.org/spark/"
+        responses = {
+            archive: '<a href="spark-3.5.9/">old</a>',
+            current: '<a href="spark-3.5.10/">latest</a>',
+            archive + "spark-3.5.10/": urllib.error.HTTPError(archive, 404, "Not archived yet", None, None),
+            current + "spark-3.5.10/": '<a href="spark-3.5.10-bin-hadoop3-scala2.13.tgz">binary</a>',
+        }
+
+        def read(url: str) -> str:
+            response = responses[url]
+            if isinstance(response, Exception):
+                raise response
+            return response
+
+        with tempfile.TemporaryDirectory() as temporary:
+            dist = Path(temporary)
+            (dist / "spark-3.5-spline-agent-bundle_2.13-1.0.jar").touch()
+            with patch("discover.read_index", side_effect=read):
+                result = discover(dist)
+            self.assertEqual(result["distributions"][0]["spark_version"], "3.5.10")
+            self.assertTrue(result["distributions"][0]["url"].startswith(current))
+
+
+class OutputAndReportTests(unittest.TestCase):
+    def test_rdd_output_checks_values_not_directory_presence(self) -> None:
+        import pyarrow as arrow
+        import pyarrow.parquet as parquet
+
+        with tempfile.TemporaryDirectory() as temporary:
+            work = Path(temporary)
+            output = work / "data/output/batch/jobrdd_results"
+            output.mkdir(parents=True)
+            part = output / "part-0.parquet"
+            parquet.write_table(arrow.Table.from_pylist([{"foo": 40}, {"foo": 40}, {"foo": 10}]), part)
+            self.assertTrue(validate_outputs("Example4RDDJob", work)[0]["valid"])
+            parquet.write_table(arrow.Table.from_pylist([{"foo": 40}, {"foo": 10}]), part)
+            self.assertFalse(validate_outputs("Example4RDDJob", work)[0]["valid"])
+
+    def test_generated_xlsx_is_not_mistaken_for_transformed_output(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            import shutil
+
+            work = Path(temporary)
+            create_fixtures(work / "fixtures")
+            output = work / "data/output/batch"
+            output.mkdir(parents=True)
+            shutil.copyfile(work / "fixtures/test.xlsx", output / "result.xlsx")
+            self.assertFalse(validate_outputs("ExcelJob", work)[0]["valid"])
+
+    def test_report_keeps_failed_retry_and_generates_openable_word_file(self) -> None:
+        from docx import Document
+
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            for name, verdict in (("first", "PASS"), ("second", "FAIL")):
+                save(root / name / "results.json", {"configurations": [{
+                    "id": "dummy", "bundle": "/dummy/bundle.jar", "spark_version": "3.5.10", "scala_binary": "2.13",
+                    "slots": [{"app": "UnionJob", "verdict": verdict}],
+                }]})
+            roots = [root / "first", root / "second"]
+            combined = collect_results(roots)
+            self.assertEqual(combined["slots"][0]["latest"]["verdict"], "FAIL")
+            self.assertEqual(len(combined["slots"][0]["attempts"]), 2)
+            report = root / "report.docx"
+            generate_report(roots, report)
+            self.assertTrue(any(paragraph.text == "UnionJob: FAIL" for paragraph in Document(report).paragraphs))
+            with self.assertRaisesRegex(ValueError, "already exists"):
+                generate_report(roots, report)
+
+    def test_report_rejects_reused_configuration_id_with_changed_artifacts(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            for name in ("first", "second"):
+                save(root / name / "results.json", {"configurations": [{
+                    "id": "dummy", "bundle": "/dummy/bundle.jar", "spark_version": "3.5.10",
+                    "scala_binary": "2.13", "identity": name, "slots": [],
+                }]})
+            with self.assertRaisesRegex(ValueError, "different artifacts"):
+                collect_results([root / "first", root / "second"])
+
+    def test_report_formats_commands_as_copyable_code_and_preserves_heading_hierarchy(self) -> None:
+        from docx import Document
+        from docx.enum.section import WD_ORIENT
+        from docx.oxml.ns import qn
+
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            evidence = root / "evidence"
+            command = ["/opt/spark path/bin/spark-submit", "--conf", "key=it's a value", "--class", "example.App", "/tmp/app.jar"]
+            save(evidence / "command.json", {"argv": command})
+            save(root / "results.json", {"configurations": [{
+                "id": "spark-test", "bundle": "/dummy/bundle.jar", "spark_version": "3.5.10", "scala_binary": "2.13",
+                "artifacts": {"/dummy/bundle.jar": "abcd"},
+                "slots": [{
+                    "app": "UnionJob", "verdict": "PASS", "evidence": str(evidence),
+                    "metrics": {"compact_json_bytes": 100},
+                }],
+            }]})
+            report = root / "styled.docx"
+            generate_report([root], report)
+            document = Document(report)
+            code = next(paragraph for paragraph in document.paragraphs if paragraph.style.name == "Spline Code Block")
+            self.assertEqual(shlex.split(code.text.replace("\\\n", " ")), command)
+            self.assertEqual(code._p.pPr.find(qn("w:shd")).get(qn("w:fill")), "202C3A")
+            self.assertEqual(document.styles["Spline Code Block"].font.name, "Courier New")
+            self.assertEqual(document.styles["Normal"].font.name, "Arial")
+            self.assertEqual(document.sections[0].orientation, WD_ORIENT.PORTRAIT)
+            self.assertLess(document.sections[0].page_width, document.sections[0].page_height)
+            self.assertTrue(document.styles["Heading 1"].paragraph_format.page_break_before)
+            self.assertIsNot(document.styles["Heading 2"].paragraph_format.page_break_before, True)
+            headings = {paragraph.text: paragraph.style.name for paragraph in document.paragraphs}
+            self.assertEqual(headings["bundle.jar"], "Heading 1")
+            self.assertEqual(headings["spark-test"], "Heading 2")
+            self.assertEqual(headings["UnionJob: PASS"], "Heading 3")
+            self.assertEqual(headings["Command"], "Heading 4")
+            paragraphs = {paragraph.text: paragraph for paragraph in document.paragraphs}
+            self.assertTrue(paragraphs["UnionJob: PASS"].paragraph_format.page_break_before)
+            for title in ("Bundle summary", "Distribution summary"):
+                self.assertEqual(paragraphs[title].style.name, "Overview Heading")
+                self.assertIs(paragraphs[title].style.paragraph_format.page_break_before, False)
+            self.assertIsNone(paragraphs["bundle.jar"].paragraph_format.page_break_before)
+            texts = [paragraph.text for paragraph in document.paragraphs]
+            appendix_index = texts.index("Appendix: artifact fingerprints")
+            self.assertTrue(all(not text.startswith("SHA-256: ") for text in texts[:appendix_index]))
+            self.assertIn("SHA-256: abcd", texts[appendix_index:])
+            evidence_paragraph = next(paragraph for paragraph in document.paragraphs if paragraph.text.startswith("Evidence: "))
+            self.assertEqual(evidence_paragraph.runs[-1].style.name, "Spline Code")
+
+    def test_summary_colors_verdicts_and_warning_counts_without_hiding_blocked(self) -> None:
+        from docx import Document
+        from docx.oxml.ns import qn
+
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            save(root / "results.json", {"configurations": [{
+                "id": "spark-test", "bundle": "/dummy/bundle.jar", "spark_version": "3.5.10", "scala_binary": "2.13",
+                "slots": [
+                    {"app": "Clean", "verdict": "PASS", "metrics": {"compact_json_bytes": 100}},
+                    {"app": "Warning", "verdict": "PASS", "warnings": ["dummy"], "metrics": {"compact_json_bytes": 100}},
+                    {"app": "Failure", "verdict": "FAIL"},
+                    {"app": "NotRun", "verdict": "BLOCKED"},
+                ],
+            }]})
+            report = root / "summary.docx"
+            generate_report([root], report)
+            document = Document(report)
+
+            def fill(cell: object) -> str:
+                return cell._tc.tcPr.find(qn("w:shd")).get(qn("w:fill"))
+
+            bundle = document.tables[0].rows[1].cells
+            self.assertEqual([cell.text for cell in bundle[2:]], ["2", "1", "1", "1"])
+            self.assertEqual([fill(cell) for cell in bundle[2:]], ["D9EEDC", "FFF0C2", "F8DADA", "E3E8ED"])
+            table = document.tables[2]
+            self.assertEqual(fill(table.rows[1].cells[1]), "D9EEDC")
+            self.assertNotEqual(fill(table.rows[1].cells[2]), "FFF0C2")
+            self.assertEqual(fill(table.rows[2].cells[2]), "FFF0C2")
+            self.assertEqual(fill(table.rows[3].cells[1]), "F8DADA")
+            self.assertEqual(fill(table.rows[4].cells[1]), "E3E8ED")
+            self.assertEqual(table.rows[4].cells[1].text, "BLOCKED")
+
+
+if __name__ == "__main__":
+    unittest.main()

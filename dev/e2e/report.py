@@ -1,0 +1,358 @@
+# Copyright 2026 ABSA Group Limited
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+import csv
+import json
+import re
+import shlex
+import zipfile
+from collections import Counter, defaultdict
+from pathlib import Path
+
+
+def configure_document(document: object) -> None:
+    from docx.enum.section import WD_ORIENT
+    from docx.enum.style import WD_STYLE_TYPE
+    from docx.oxml.ns import qn
+    from docx.shared import Inches, Pt, RGBColor
+
+    def set_font(style: object, name: str) -> None:
+        style.font.name = name
+        fonts = style.element.rPr.rFonts
+        for attribute in ("asciiTheme", "hAnsiTheme", "eastAsiaTheme", "cstheme"):
+            fonts.attrib.pop(qn(f"w:{attribute}"), None)
+
+    section = document.sections[0]
+    section.orientation = WD_ORIENT.PORTRAIT
+    section.page_width, section.page_height = Inches(8.3), Inches(11.7)
+    section.left_margin = section.right_margin = Inches(0.7)
+    section.top_margin = section.bottom_margin = Inches(0.65)
+
+    styles = document.styles
+    normal = styles["Normal"]
+    set_font(normal, "Arial")
+    normal.font.size = Pt(10)
+    normal.font.color.rgb = RGBColor.from_string("263445")
+    normal.paragraph_format.space_after = Pt(6)
+    normal.paragraph_format.line_spacing = 1.12
+
+    for name, size, color, before, after in (
+        ("Title", 25, "142C47", 0, 12),
+        ("Heading 1", 18, "173B60", 18, 8),
+        ("Heading 2", 14, "245578", 14, 6),
+        ("Heading 3", 11.5, "2D5268", 10, 4),
+        ("Heading 4", 10, "466378", 8, 3),
+    ):
+        style = styles[name]
+        set_font(style, "Arial")
+        style.font.size = Pt(size)
+        style.font.bold = True
+        style.font.color.rgb = RGBColor.from_string(color)
+        style.paragraph_format.space_before = Pt(before)
+        style.paragraph_format.space_after = Pt(after)
+        style.paragraph_format.keep_with_next = True
+
+    styles["Heading 1"].paragraph_format.page_break_before = True
+
+    overview = styles.add_style("Overview Text", WD_STYLE_TYPE.PARAGRAPH)
+    overview.base_style = normal
+    overview.font.size = Pt(9.5)
+    overview.paragraph_format.space_after = Pt(4)
+    overview.paragraph_format.line_spacing = 1.05
+
+    overview_heading = styles.add_style("Overview Heading", WD_STYLE_TYPE.PARAGRAPH)
+    overview_heading.base_style = styles["Heading 1"]
+    overview_heading.font.size = Pt(14)
+    overview_heading.paragraph_format.page_break_before = False
+    overview_heading.paragraph_format.space_before = Pt(10)
+    overview_heading.paragraph_format.space_after = Pt(4)
+
+    inline = styles.add_style("Spline Code", WD_STYLE_TYPE.CHARACTER)
+    set_font(inline, "Courier New")
+    inline.font.size = Pt(9)
+    inline.font.color.rgb = RGBColor.from_string("174E72")
+
+    block = styles.add_style("Spline Code Block", WD_STYLE_TYPE.PARAGRAPH)
+    block.base_style = normal
+    set_font(block, "Courier New")
+    block.font.size = Pt(9)
+    block.font.color.rgb = RGBColor.from_string("EDF2F7")
+    block.paragraph_format.left_indent = Inches(0.16)
+    block.paragraph_format.right_indent = Inches(0.16)
+    block.paragraph_format.space_before = Pt(5)
+    block.paragraph_format.space_after = Pt(9)
+    block.paragraph_format.line_spacing = 1.1
+
+
+def add_inline_code(document: object, label: str, value: str) -> None:
+    paragraph = document.add_paragraph()
+    paragraph.add_run(label).bold = True
+    paragraph.add_run(value, style="Spline Code")
+
+
+def format_command(argv: list[str]) -> str:
+    groups: list[list[str]] = []
+    for argument in argv:
+        if not groups or argument.startswith("--"):
+            groups.append([argument])
+        else:
+            groups[-1].append(argument)
+    return " \\\n  ".join(shlex.join(group) for group in groups)
+
+
+def add_code_block(document: object, text: str) -> None:
+    from docx.oxml import OxmlElement
+    from docx.oxml.ns import qn
+    from docx.shared import RGBColor
+
+    paragraph = document.add_paragraph(style="Spline Code Block")
+    shading = OxmlElement("w:shd")
+    shading.set(qn("w:fill"), "202C3A")
+    paragraph._p.get_or_add_pPr().append(shading)
+    position = 0
+    for match in re.finditer(r"(?<!\S)--[a-zA-Z][a-zA-Z0-9-]*", text):
+        paragraph.add_run(text[position:match.start()])
+        option = paragraph.add_run(match.group())
+        option.font.color.rgb = RGBColor.from_string("8ED0F9")
+        position = match.end()
+    paragraph.add_run(text[position:])
+
+
+def collect_results(roots: list[Path]) -> dict:
+    configurations: dict[str, dict] = {}
+    attempts: dict[tuple[str, str], list[dict]] = defaultdict(list)
+    for root in roots:
+        content = json.loads((root / "results.json").read_text(encoding="utf-8"))
+        for config in content["configurations"]:
+            previous = configurations.get(config["id"])
+            identity = ("bundle", "spark_version", "scala_binary")
+            changed_identity = previous and previous.get("identity") and config.get("identity") != previous["identity"]
+            if previous and (
+                any(previous.get(key) != config.get(key) for key in identity)
+                or (config.get("identity") and changed_identity)
+            ):
+                raise ValueError(f"Configuration ID reused for different artifacts: {config['id']}")
+            configurations[config["id"]] = {key: value for key, value in config.items() if key != "slots"}
+            for slot in config["slots"]:
+                attempts[(config["id"], slot["app"])].append({**slot, "results_root": str(root)})
+    slots = []
+    for (config_id, app), history in attempts.items():
+        slots.append({"configuration": config_id, "app": app, "latest": history[-1], "attempts": history})
+    return {"configurations": list(configurations.values()), "slots": slots}
+
+
+def comparison_rows(slots: list[dict]) -> list[list[str]]:
+    rows = []
+    for slot in slots:
+        latest = slot["latest"]
+        metrics = latest.get("metrics", {})
+        counts = metrics.get("operations", {})
+        rows.append([
+            slot["configuration"], slot["app"], latest["verdict"], str(len(slot["attempts"])),
+            str(metrics.get("plans", 0)), str(metrics.get("events", 0)),
+            str(counts.get("reads", 0)), str(counts.get("other", 0)), str(counts.get("writes", 0)),
+            str(metrics.get("compact_json_bytes", 0)), str(len(latest.get("warnings", []))),
+        ])
+    return rows
+
+
+def add_table(
+    document: object, headers: list[str], rows: list[list[str]], code_columns: tuple[int, ...],
+    widths: tuple[float, ...], status_columns: dict[int, str],
+) -> None:
+    from docx.oxml import OxmlElement
+    from docx.oxml.ns import qn
+    from docx.shared import Inches, Pt
+
+    table = document.add_table(rows=1, cols=len(headers))
+    table.style = "Light Shading Accent 1"
+    table.autofit = False
+    for column, width in zip(table.columns, widths):
+        column.width = Inches(width)
+    for cell, value in zip(table.rows[0].cells, headers):
+        cell.text = value
+    header_properties = table.rows[0]._tr.get_or_add_trPr()
+    header_properties.append(OxmlElement("w:tblHeader"))
+    for values in rows:
+        for cell, value in zip(table.add_row().cells, values):
+            cell.text = str(value)
+    for row_index, row in enumerate(table.rows):
+        for column_index, cell in enumerate(row.cells):
+            cell.width = Inches(widths[column_index])
+            fill = "DBE7F1" if row_index == 0 else ("F3F7FA" if row_index % 2 == 0 else "FFFFFF")
+            if row_index > 0 and column_index in status_columns:
+                status = status_columns[column_index]
+                value = cell.text.strip()
+                if status == "verdict":
+                    fill = {
+                        "PASS": "D9EEDC", "PASSED": "D9EEDC",
+                        "WARN": "FFF0C2", "WARNING": "FFF0C2", "WARNINGS": "FFF0C2",
+                        "FAIL": "F8DADA", "FAILED": "F8DADA", "BLOCKED": "E3E8ED",
+                    }.get(value.upper(), fill)
+                elif value.isdigit() and int(value) > 0:
+                    fill = {"passed": "D9EEDC", "warnings": "FFF0C2", "failed": "F8DADA", "blocked": "E3E8ED"}[status]
+            shading = OxmlElement("w:shd")
+            shading.set(qn("w:fill"), fill)
+            cell._tc.get_or_add_tcPr().append(shading)
+            for paragraph in cell.paragraphs:
+                paragraph.paragraph_format.space_after = Pt(2)
+                paragraph.paragraph_format.line_spacing = 1.0
+                for run in paragraph.runs:
+                    run.font.size = Pt(9)
+                    if row_index == 0:
+                        run.bold = True
+                    elif column_index in code_columns:
+                        run.font.name = "Courier New"
+                        run.font.size = Pt(8)
+
+
+def generate_report(roots: list[Path], destination: Path) -> None:
+    from docx import Document
+
+    summary = collect_results(roots)
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    if destination.exists() or destination.with_suffix(".json").exists() or destination.with_suffix(".csv").exists():
+        raise ValueError("Report output already exists; choose a fresh filename")
+    destination.with_suffix(".json").write_text(json.dumps(summary, indent=2) + "\n", encoding="utf-8")
+    headers = ["Configuration", "App", "Verdict", "Attempts", "Plans", "Events", "Reads", "Other", "Writes", "JSON bytes", "Warnings"]
+    with destination.with_suffix(".csv").open("w", newline="", encoding="utf-8") as stream:
+        writer = csv.writer(stream)
+        writer.writerow(headers)
+        writer.writerows(comparison_rows(summary["slots"]))
+    document = Document()
+    configure_document(document)
+    document.add_heading("Spline agent real-Spark smoke tests", 0)
+    counts = Counter(slot["latest"]["verdict"] for slot in summary["slots"])
+    document.add_paragraph(
+        f"{len(summary['configurations'])} configuration(s), {len(summary['slots'])} selected application slots: "
+        + ", ".join(f"{key}={value}" for key, value in sorted(counts.items()))
+        + ". PASS covers core lineage and expected outputs; inspect warnings for incomplete metadata features.",
+        style="Overview Text",
+    )
+    document.add_paragraph(
+        "Only listed configurations and apps were tested. Untested combinations are not passes. "
+        "The latest supplied attempt determines each result.",
+        style="Overview Text",
+    )
+    bundles: dict[str, list[dict]] = defaultdict(list)
+    for config in summary["configurations"]:
+        bundles[config["bundle"]].append(config)
+    document.add_paragraph("Bundle summary", style="Overview Heading")
+    document.add_paragraph("Warnings count affected slots and may overlap with other outcomes.", style="Overview Text")
+    bundle_rows = []
+    for bundle, configurations in bundles.items():
+        ids = {config["id"] for config in configurations}
+        selected = [slot for slot in summary["slots"] if slot["configuration"] in ids]
+        verdicts = Counter(slot["latest"]["verdict"] for slot in selected)
+        bundle_rows.append([
+            Path(bundle).name, str(len(ids)), str(verdicts["PASS"]),
+            str(sum(bool(slot["latest"].get("warnings")) for slot in selected)),
+            str(verdicts["FAIL"]), str(verdicts["BLOCKED"]),
+        ])
+    add_table(
+        document, ["Bundle", "Configs", "Passed", "Warnings", "Failed", "Blocked"], bundle_rows, (0,),
+        (2.65, 0.75, 0.8, 1.0, 0.8, 0.9), {2: "passed", 3: "warnings", 4: "failed", 5: "blocked"},
+    )
+    document.add_paragraph("Distribution summary", style="Overview Heading")
+    add_table(document, ["Configuration", "Spark / Scala / Hadoop", "Java vendor / full runtime / architecture"], [
+        [
+            config["id"],
+            " / ".join(config.get("runtime", {}).get(key, "unverified") for key in ("SPARK", "SCALA", "HADOOP")),
+            " / ".join(config.get("runtime", {}).get(key, "unverified") for key in ("JAVA_VENDOR", "JAVA_RUNTIME", "ARCH")),
+        ] for config in summary["configurations"]
+    ], (0,), (2.3, 1.7, 2.9), {})
+    for bundle, configurations in bundles.items():
+        document.add_heading(Path(bundle).name, 1)
+        for config in configurations:
+            document.add_heading(config["id"], 2)
+            document.add_paragraph(f"Artifact hashes unchanged after run: {config.get('artifacts_unchanged', False)}")
+            if config.get("preflight_failure"):
+                document.add_paragraph("Runtime preflight: " + config["preflight_failure"])
+            selected = [slot for slot in summary["slots"] if slot["configuration"] == config["id"]]
+            rows = [
+                [row[1], row[2], row[10], row[3], f"{row[4]} / {row[5]}", f"{row[6]} / {row[7]} / {row[8]}", row[9]]
+                for row in comparison_rows(selected)
+            ]
+            add_table(
+                document, ["App", "Status", "Warnings", "Attempts", "Plans /\nevents", "Reads / other /\nwrites", "JSON\nbytes"],
+                rows, (0,), (1.7, 0.7, 0.75, 0.7, 0.8, 1.2, 1.05), {1: "verdict", 2: "warnings"},
+            )
+            for slot in selected:
+                latest = slot["latest"]
+                app_heading = document.add_heading(f"{slot['app']}: {latest['verdict']}", 3)
+                app_heading.paragraph_format.page_break_before = True
+                for message in [latest.get("reason", ""), *latest.get("failures", []), *latest.get("warnings", [])]:
+                    if message:
+                        document.add_paragraph(message)
+                add_inline_code(document, "Evidence: ", latest.get("evidence", latest["results_root"]))
+                for plan in latest.get("metrics", {}).get("plan_summaries", []):
+                    write = plan["write"]
+                    reads = plan["reads"]
+                    sources = sorted({source for read in reads for source in read.get("inputSources", [])})
+                    document.add_paragraph(
+                        f"Reads: {len(reads)} operations, {len(sources)} distinct source URI(s). "
+                        f"Append: {write.get('append')}; "
+                        f"type={write.get('extra', {}).get('destinationType')}."
+                    )
+                    add_inline_code(document, "Write: ", str(write.get("outputSource")))
+                    for source in sources:
+                        add_inline_code(document, "Source: ", source)
+                command_file = Path(latest["evidence"]) / "command.json" if latest.get("evidence") else None
+                if command_file and command_file.exists():
+                    command = json.loads(command_file.read_text(encoding="utf-8"))
+                    document.add_paragraph("Command", style="Heading 4")
+                    add_code_block(document, format_command(command["argv"]))
+    document.add_heading("Cross-configuration comparison", 1)
+    document.add_paragraph(
+        "The CSV lists per-app operation counts and compact JSON sizes for rough comparison. "
+        "Different Spark optimizers, duplicated read nodes, cache/RDD boundaries and generated IDs can differ legitimately. "
+        "Raw graph equality is not asserted. Unexpected differences still require the human/AI smoke review described in AI_RECIPE.md."
+    )
+    for app in sorted({slot["app"] for slot in summary["slots"]}):
+        samples = [slot for slot in summary["slots"] if slot["app"] == app and slot["latest"]["verdict"] == "PASS"]
+        sizes = [slot["latest"]["metrics"]["compact_json_bytes"] for slot in samples]
+        if len(sizes) > 1:
+            document.add_paragraph(f"{app}: {len(sizes)} passing configurations; compact JSON size range {min(sizes)}-{max(sizes)} bytes.")
+    document.add_heading("Limitations and evidence", 1)
+    document.add_paragraph(
+        "Synthetic local workloads only; no external-service or intentional-failure examples. "
+        "String anomaly checks are not a guarantee of secret absence. Generated workspaces use an allowlisted environment. "
+        "OOXML and document content are checked programmatically; no visual rendering is claimed."
+    )
+    for root in roots:
+        add_inline_code(document, "Results: ", str(root / "results.json"))
+    artifacts = sorted({
+        (path, digest)
+        for config in summary["configurations"] for path, digest in config.get("artifacts", {}).items()
+    })
+    if artifacts:
+        document.add_heading("Appendix: artifact fingerprints", 1)
+        document.add_paragraph(
+            "SHA-256 fingerprints identify the exact JARs tested, even when filenames are reused. "
+            "The harness also compares fingerprints before and after each run to detect changed artifacts. "
+            "They support reproducibility; they do not prove that the JARs or captured lineage are correct."
+        )
+        for path, digest in artifacts:
+            add_inline_code(document, "Artifact: ", path)
+            add_inline_code(document, "SHA-256: ", digest)
+    document.save(destination)
+    with zipfile.ZipFile(destination) as archive:
+        if archive.testzip() is not None:
+            raise ValueError("Invalid Word archive")
+    reopened = Document(destination)
+    headings = {paragraph.text for paragraph in reopened.paragraphs}
+    for slot in summary["slots"]:
+        if f"{slot['app']}: {slot['latest']['verdict']}" not in headings:
+            raise ValueError("Missing report slot")
+    print(f"Report: {destination}", flush=True)
