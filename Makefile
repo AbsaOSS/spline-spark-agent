@@ -63,7 +63,7 @@ build:
 	$(MVN) install -Pscala-$(SCALA_BINARY_VERSION) $(MVN_ARGS) $(if $(filter 1,$(SKIP_TESTS)),-DskipTests)
 
 scala\:default:
-	$(MAKE) scala\:$(SCALA_DEFAULT_VERSION)
+	$(MVN) scala-cross-build:restore-version -Pall-modules
 
 # Switch the Scala version in all pom.xml files.
 # Module target dirs are wiped first, as they hold artifacts of the previous Scala version.
