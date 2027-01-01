@@ -4,6 +4,9 @@ Spline Gateway Mockoon Environment
 Environment definition for Mockoon app mocking producer API.
 It allows you to test the agent without any existing Spline server.
 
+For automated real-Spark bundle checks, use the [E2E harness](../e2e/README.md);
+it captures console lineage and does not require this mock.
+
 ### Instalation
 
 https://mockoon.com/download/

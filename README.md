@@ -38,6 +38,7 @@ The agent can be used with or without a Spline server, depending on your use cas
 * [Developer documentation](#dev-doc)
     * [Plugin API](#plugins)
     * [Building for different Scala and Spark versions](#building)
+    * [Real-Spark end-to-end testing](#e2e)
 * [References and Examples](#references)
 
 <!-- Added by: wajda, at: Fri 14 May 18:05:53 CEST 2021 -->
@@ -813,6 +814,29 @@ mvn scala-cross-build:change-version -Pscala-2.11
 # now you can build for Scala 2.11
 mvn clean install -Pscala-2.11,spark-2.4
 ```
+
+<a id="e2e"></a>
+
+### Real-Spark end-to-end testing
+
+The [E2E harness](dev/e2e/README.md) runs the supplied compiled examples and agent
+bundles against ready-to-use, Hadoop-bundled Apache Spark distributions. It checks
+successful execution, lineage structure and plan/event correlation, not application
+output values or app-specific lineage semantics. No Spline server or mock is required.
+
+From the repository root, with matching bundle/examples JARs already in `dist/`:
+
+```shell
+make e2e:init                           # prepare runtimes only; no Spark jobs
+make e2e SPARK=3.5 SCALA=2.13            # prepare and run a filtered matrix
+make e2e:self-test                      # harness regression tests; no Spark jobs
+```
+
+JDK preparation requires an existing SDKMAN installation and remains sequential;
+Spark provisioning and the tested configurations run in parallel with console
+progress. The harness does not build the supplied JARs or require Maven. See the
+[harness README](dev/e2e/README.md) for prerequisites, selectors, configuration,
+full-matrix execution and evidence.
 
 ### Build docker image
 

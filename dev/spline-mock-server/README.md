@@ -5,6 +5,9 @@ Simple server mocking producer API. It allows you to test the agent without any 
 
 The mock will throw away any request, but it returns a valid response to the agent.
 
+For automated real-Spark bundle checks, use the [E2E harness](../e2e/README.md);
+it captures console lineage and does not require this mock.
+
 ### Instalation
 
 ```
