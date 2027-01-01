@@ -16,9 +16,9 @@ import argparse
 import json
 import re
 import urllib.error
-import urllib.request
 from pathlib import Path
 
+from public_network import open_public
 from run import BUNDLE_NAME
 from settings import SETTINGS
 from workloads import APPS
@@ -36,16 +36,16 @@ def binary_scala(filename: str, spark_minor: str) -> str:
 
 
 def select_binaries(html: str, version: str, scala: str) -> list[str]:
-    filenames = set(re.findall(r'href="([^"/]+-bin-[^"/]+\.tgz)"', html))
+    filenames = set(re.findall(r'href="([^"/]+)"', html))
     return sorted(
         name for name in filenames
-        if name.startswith(f"spark-{version}-bin-") and ready_binary(name)
+        if name.startswith(f"spark-{version}-bin-") and name.endswith(".tgz") and ready_binary(name)
         and binary_scala(name, version.rsplit(".", 1)[0]) == scala
     )
 
 
 def read_index(url: str) -> str:
-    with urllib.request.urlopen(url, timeout=SETTINGS.network_timeout) as response:
+    with open_public(url, timeout=SETTINGS.network_timeout) as response:
         return response.read().decode("utf-8")
 
 
@@ -65,16 +65,8 @@ def discover(dist: Path) -> dict:
         if not candidates:
             raise ValueError(f"No published Spark patches found for {minor}")
         version = max(candidates, key=lambda value: tuple(map(int, value.split("."))))
-        base = archive + f"spark-{version}/"
         if version not in directories:
-            try:
-                listing = read_index(base)
-            except urllib.error.HTTPError as error:
-                if error.code != 404:
-                    raise
-                base = current + f"spark-{version}/"
-                listing = read_index(base)
-            directories[version] = base, listing
+            directories[version] = _version_index(version, archive, current)
         base, listing = directories[version]
         binaries = select_binaries(listing, version, scala)
         if not binaries:
@@ -89,6 +81,17 @@ def discover(dist: Path) -> dict:
     if not rows:
         raise ValueError("No Hadoop-bundled Spark distributions match the supplied bundles")
     return {"distributions": rows, "configuration_count": len(rows), "application_slots": len(rows) * len(APPS)}
+
+
+def _version_index(version: str, archive: str, current: str) -> tuple[str, str]:
+    base = archive + f"spark-{version}/"
+    try:
+        return base, read_index(base)
+    except urllib.error.HTTPError as error:
+        if error.code != 404:
+            raise
+    base = current + f"spark-{version}/"
+    return base, read_index(base)
 
 
 def main() -> None:

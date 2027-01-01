@@ -165,14 +165,41 @@ class RunnerTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "does not match"):
                 load_configurations(path)
 
+    def test_invalid_configuration_entries_and_duplicate_ids_are_rejected(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            path = Path(temporary) / "config.json"
+            entry = {
+                "id": "dummy", "spark_version": "3.5.10", "java_major": 17,
+                "spark_home": "spark", "java_home": "java",
+                "bundle": "spark-3.5-spline-agent-bundle_2.13-1.0.jar", "examples": "examples_2.13-1.0.jar",
+            }
+            for change, message in (
+                ({"id": "../dummy"}, "Invalid bundle name or configuration ID"),
+                ({"bundle": "dummy.jar"}, "Invalid bundle name or configuration ID"),
+                ({"spark_version": "3.4.10"}, "Spark patch does not match bundle minor"),
+                ({"spark_version": "3.5"}, "Spark patch does not match bundle minor"),
+                ({"java_major": 21}, "supported Java LTS"),
+            ):
+                with self.subTest(change=change):
+                    save(path, {"configurations": [{**entry, **change}]})
+                    with self.assertRaisesRegex(ValueError, message):
+                        load_configurations(path)
+            for entries in ([], [entry, entry]):
+                with self.subTest(entries=entries):
+                    save(path, {"configurations": entries})
+                    with self.assertRaisesRegex(ValueError, "at least one configuration with unique IDs"):
+                        load_configurations(path)
+
     def test_preflight_failure_preserves_every_selected_slot(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
             results = run_suite([configuration(root, 17)], root / "result", ["Example1SuccessJob", "Example2Job"], 1)
             slots = results["configurations"][0]["slots"]
             self.assertEqual([slot["verdict"] for slot in slots], ["BLOCKED", "BLOCKED"])
+            config = configuration(root, 17)
+            output = root / "result"
             with self.assertRaises(FileExistsError):
-                run_suite([configuration(root, 17)], root / "result", ["Example1SuccessJob"], 1)
+                run_suite([config], output, ["Example1SuccessJob"], 1)
 
     def test_launch_isolated_environment_and_immutable_attempt(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
@@ -182,8 +209,11 @@ class RunnerTests(unittest.TestCase):
                 result = launch(configuration(root, 17), root / "attempt", args, root / "work", 10)
             self.assertEqual(result["exit_code"], 0)
             self.assertEqual((root / "attempt/stdout.log").read_text().strip(), "absent")
+            config = configuration(root, 17)
+            attempt = root / "attempt"
+            work = root / "work"
             with self.assertRaises(ValueError):
-                launch(configuration(root, 17), root / "attempt", args, root / "work", 10)
+                launch(config, attempt, args, work, 10)
 
     def test_interruption_preserves_unstarted_configurations(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
@@ -402,6 +432,22 @@ class ReportTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "already exists"):
                 generate_report(roots, report)
 
+    def test_existing_summary_sidecars_are_not_overwritten(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            save(root / "results.json", {"configurations": []})
+            for suffix in (".json", ".csv"):
+                with self.subTest(suffix=suffix):
+                    report = root / f"report-{suffix[1:]}.docx"
+                    existing = report.with_suffix(suffix)
+                    existing.write_text("dummy retained summary", encoding="utf-8")
+                    with self.assertRaisesRegex(ValueError, "already exists"):
+                        generate_report([root], report)
+                    self.assertEqual(existing.read_text(encoding="utf-8"), "dummy retained summary")
+                    self.assertFalse(report.exists())
+                    other = ".csv" if suffix == ".json" else ".json"
+                    self.assertFalse(report.with_suffix(other).exists())
+
     def test_report_rejects_reused_configuration_id_with_changed_artifacts(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
@@ -436,7 +482,9 @@ class ReportTests(unittest.TestCase):
                 }],
             }]})
             report = root / "styled.docx"
-            generate_report([root], report)
+            with patch("subprocess.Popen") as execute:
+                generate_report([root], report)
+            execute.assert_not_called()
             document = Document(report)
             code = next(paragraph for paragraph in document.paragraphs if paragraph.style.name == "Code Block")
             self.assertEqual(shlex.split(code.text.replace("\\\n", " ")), command)

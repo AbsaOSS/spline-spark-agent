@@ -203,13 +203,56 @@ def comparison_rows(slots: list[dict]) -> list[list[str]]:
     return rows
 
 
+def table_row_fill(row_index: int) -> str:
+    if row_index == 0:
+        return TABLE_HEADER_FILL_COLOR
+    if row_index % 2 == 0:
+        return TABLE_ALTERNATE_ROW_FILL_COLOR
+    return TABLE_ROW_FILL_COLOR
+
+
+def table_status_fill(value: str, status: str, fill: str) -> str:
+    value = value.strip()
+    if status == "verdict":
+        return {
+            "PASS": PASS_FILL_COLOR, "PASSED": PASS_FILL_COLOR,
+            "WARN": WARNING_FILL_COLOR, "WARNING": WARNING_FILL_COLOR, "WARNINGS": WARNING_FILL_COLOR,
+            "FAIL": FAIL_FILL_COLOR, "FAILED": FAIL_FILL_COLOR, "BLOCKED": BLOCKED_FILL_COLOR,
+        }.get(value.upper(), fill)
+    if value.isdigit() and int(value) > 0:
+        return {
+            "passed": PASS_FILL_COLOR, "warnings": WARNING_FILL_COLOR,
+            "failed": FAIL_FILL_COLOR, "blocked": BLOCKED_FILL_COLOR,
+        }[status]
+    return fill
+
+
+def format_table_cell(cell: object, fill: str, header: bool, code: bool) -> None:
+    from docx.oxml import OxmlElement
+    from docx.oxml.ns import qn
+    from docx.shared import Pt
+
+    shading = OxmlElement("w:shd")
+    shading.set(qn("w:fill"), fill)
+    cell._tc.get_or_add_tcPr().append(shading)
+    for paragraph in cell.paragraphs:
+        paragraph.paragraph_format.space_after = Pt(2)
+        paragraph.paragraph_format.line_spacing = 1.0
+        for run in paragraph.runs:
+            run.font.size = Pt(9)
+            if header:
+                run.bold = True
+            elif code:
+                run.font.name = CODE_FONT
+                run.font.size = Pt(8)
+
+
 def add_table(
     document: object, headers: list[str], rows: list[list[str]], code_columns: tuple[int, ...],
     widths: tuple[float, ...], status_columns: dict[int, str],
 ) -> None:
     from docx.oxml import OxmlElement
-    from docx.oxml.ns import qn
-    from docx.shared import Inches, Pt
+    from docx.shared import Inches
 
     table = document.add_table(rows=1, cols=len(headers))
     table.style = TABLE_STYLE
@@ -226,42 +269,13 @@ def add_table(
     for row_index, row in enumerate(table.rows):
         for column_index, cell in enumerate(row.cells):
             cell.width = Inches(widths[column_index])
-            fill = TABLE_HEADER_FILL_COLOR if row_index == 0 else (
-                TABLE_ALTERNATE_ROW_FILL_COLOR if row_index % 2 == 0 else TABLE_ROW_FILL_COLOR
-            )
+            fill = table_row_fill(row_index)
             if row_index > 0 and column_index in status_columns:
-                status = status_columns[column_index]
-                value = cell.text.strip()
-                if status == "verdict":
-                    fill = {
-                        "PASS": PASS_FILL_COLOR, "PASSED": PASS_FILL_COLOR,
-                        "WARN": WARNING_FILL_COLOR, "WARNING": WARNING_FILL_COLOR, "WARNINGS": WARNING_FILL_COLOR,
-                        "FAIL": FAIL_FILL_COLOR, "FAILED": FAIL_FILL_COLOR, "BLOCKED": BLOCKED_FILL_COLOR,
-                    }.get(value.upper(), fill)
-                elif value.isdigit() and int(value) > 0:
-                    fill = {
-                        "passed": PASS_FILL_COLOR, "warnings": WARNING_FILL_COLOR,
-                        "failed": FAIL_FILL_COLOR, "blocked": BLOCKED_FILL_COLOR,
-                    }[status]
-            shading = OxmlElement("w:shd")
-            shading.set(qn("w:fill"), fill)
-            cell._tc.get_or_add_tcPr().append(shading)
-            for paragraph in cell.paragraphs:
-                paragraph.paragraph_format.space_after = Pt(2)
-                paragraph.paragraph_format.line_spacing = 1.0
-                for run in paragraph.runs:
-                    run.font.size = Pt(9)
-                    if row_index == 0:
-                        run.bold = True
-                    elif column_index in code_columns:
-                        run.font.name = CODE_FONT
-                        run.font.size = Pt(8)
+                fill = table_status_fill(cell.text, status_columns[column_index], fill)
+            format_table_cell(cell, fill, row_index == 0, column_index in code_columns)
 
 
-def generate_report(roots: list[Path], destination: Path) -> None:
-    from docx import Document
-
-    summary = collect_results(roots)
+def write_summary_files(summary: dict, destination: Path) -> None:
     destination.parent.mkdir(parents=True, exist_ok=True)
     if destination.exists() or destination.with_suffix(".json").exists() or destination.with_suffix(".csv").exists():
         raise ValueError("Report output already exists; choose a fresh filename")
@@ -271,8 +285,23 @@ def generate_report(roots: list[Path], destination: Path) -> None:
         writer = csv.writer(stream)
         writer.writerow(headers)
         writer.writerows(comparison_rows(summary["slots"]))
-    document = Document()
-    configure_document(document)
+
+
+def bundle_summary_rows(bundles: dict[str, list[dict]], slots: list[dict]) -> list[list[str]]:
+    rows = []
+    for bundle, configurations in bundles.items():
+        ids = {config["id"] for config in configurations}
+        selected = [slot for slot in slots if slot["configuration"] in ids]
+        verdicts = Counter(slot["latest"]["verdict"] for slot in selected)
+        rows.append([
+            Path(bundle).name, str(len(ids)), str(verdicts["PASS"]),
+            str(sum(bool(slot["latest"].get("warnings")) for slot in selected)),
+            str(verdicts["FAIL"]), str(verdicts["BLOCKED"]),
+        ])
+    return rows
+
+
+def add_overview(document: object, summary: dict, bundles: dict[str, list[dict]]) -> None:
     document.add_heading("Spline agent real-Spark smoke tests", 0)
     counts = Counter(slot["latest"]["verdict"] for slot in summary["slots"])
     document.add_paragraph(
@@ -288,23 +317,11 @@ def generate_report(roots: list[Path], destination: Path) -> None:
         "The latest supplied attempt determines each result.",
         style=OVERVIEW_TEXT_STYLE,
     )
-    bundles: dict[str, list[dict]] = defaultdict(list)
-    for config in summary["configurations"]:
-        bundles[config["bundle"]].append(config)
     document.add_paragraph("Bundle summary", style=OVERVIEW_HEADING_STYLE)
     document.add_paragraph("Warnings count affected slots and may overlap with other outcomes.", style=OVERVIEW_TEXT_STYLE)
-    bundle_rows = []
-    for bundle, configurations in bundles.items():
-        ids = {config["id"] for config in configurations}
-        selected = [slot for slot in summary["slots"] if slot["configuration"] in ids]
-        verdicts = Counter(slot["latest"]["verdict"] for slot in selected)
-        bundle_rows.append([
-            Path(bundle).name, str(len(ids)), str(verdicts["PASS"]),
-            str(sum(bool(slot["latest"].get("warnings")) for slot in selected)),
-            str(verdicts["FAIL"]), str(verdicts["BLOCKED"]),
-        ])
     add_table(
-        document, ["Bundle", "Configs", "Passed", "Warnings", "Failed", "Blocked"], bundle_rows, (0,),
+        document, ["Bundle", "Configs", "Passed", "Warnings", "Failed", "Blocked"],
+        bundle_summary_rows(bundles, summary["slots"]), (0,),
         (2.65, 0.75, 0.8, 1.0, 0.8, 0.9), {2: "passed", 3: "warnings", 4: "failed", 5: "blocked"},
     )
     document.add_paragraph("Distribution summary", style=OVERVIEW_HEADING_STYLE)
@@ -315,58 +332,72 @@ def generate_report(roots: list[Path], destination: Path) -> None:
             " / ".join(config.get("runtime", {}).get(key, "unverified") for key in ("JAVA_VENDOR", "JAVA_RUNTIME", "ARCH")),
         ] for config in summary["configurations"]
     ], (0,), (2.3, 1.7, 2.9), {})
-    for bundle, configurations in bundles.items():
-        document.add_heading(Path(bundle).name, 1)
-        for config in configurations:
-            document.add_heading(config["id"], 2)
-            document.add_paragraph(f"Artifact hashes unchanged after run: {config.get('artifacts_unchanged', False)}")
-            if config.get("preflight_failure"):
-                document.add_paragraph("Runtime preflight: " + config["preflight_failure"])
-            selected = [slot for slot in summary["slots"] if slot["configuration"] == config["id"]]
-            rows = [
-                [row[1], row[2], row[10], row[3], f"{row[4]} / {row[5]}", f"{row[6]} / {row[7]} / {row[8]}", row[9]]
-                for row in comparison_rows(selected)
-            ]
-            add_table(
-                document, ["App", "Status", "Warnings", "Attempts", "Plans /\nevents", "Reads / other /\nwrites", "JSON\nbytes"],
-                rows, (0,), (1.7, 0.7, 0.75, 0.7, 0.8, 1.2, 1.05), {1: "verdict", 2: "warnings"},
-            )
-            for slot in selected:
-                latest = slot["latest"]
-                app_heading = document.add_heading(f"{slot['app']}: {latest['verdict']}", 3)
-                app_heading.paragraph_format.page_break_before = True
-                for message in [latest.get("reason", ""), *latest.get("failures", []), *latest.get("warnings", [])]:
-                    if message:
-                        document.add_paragraph(message)
-                add_inline_code(document, "Evidence: ", latest.get("evidence", latest["results_root"]))
-                for plan in latest.get("metrics", {}).get("plan_summaries", []):
-                    write = plan["write"]
-                    reads = plan["reads"]
-                    sources = sorted({source for read in reads for source in read.get("inputSources", [])})
-                    document.add_paragraph(
-                        f"Reads: {len(reads)} operations, {len(sources)} distinct source URI(s). "
-                        f"Append: {write.get('append')}; "
-                        f"type={write.get('extra', {}).get('destinationType')}."
-                    )
-                    add_inline_code(document, "Write: ", str(write.get("outputSource")))
-                    for source in sources:
-                        add_inline_code(document, "Source: ", source)
-                command_file = Path(latest["evidence"]) / "command.json" if latest.get("evidence") else None
-                if command_file and command_file.exists():
-                    command = json.loads(command_file.read_text(encoding="utf-8"))
-                    document.add_paragraph("Command", style=HEADING_4_STYLE)
-                    add_code_block(document, format_command(command["argv"]))
+
+
+def add_plan_summary(document: object, plan: dict) -> None:
+    write = plan["write"]
+    reads = plan["reads"]
+    sources = sorted({source for read in reads for source in read.get("inputSources", [])})
+    document.add_paragraph(
+        f"Reads: {len(reads)} operations, {len(sources)} distinct source URI(s). "
+        f"Append: {write.get('append')}; "
+        f"type={write.get('extra', {}).get('destinationType')}."
+    )
+    add_inline_code(document, "Write: ", str(write.get("outputSource")))
+    for source in sources:
+        add_inline_code(document, "Source: ", source)
+
+
+def add_slot_section(document: object, slot: dict) -> None:
+    latest = slot["latest"]
+    app_heading = document.add_heading(f"{slot['app']}: {latest['verdict']}", 3)
+    app_heading.paragraph_format.page_break_before = True
+    for message in [latest.get("reason", ""), *latest.get("failures", []), *latest.get("warnings", [])]:
+        if message:
+            document.add_paragraph(message)
+    add_inline_code(document, "Evidence: ", latest.get("evidence", latest["results_root"]))
+    for plan in latest.get("metrics", {}).get("plan_summaries", []):
+        add_plan_summary(document, plan)
+    command_file = Path(latest["evidence"]) / "command.json" if latest.get("evidence") else None
+    if command_file and command_file.exists():
+        command = json.loads(command_file.read_text(encoding="utf-8"))
+        document.add_paragraph("Command", style=HEADING_4_STYLE)
+        add_code_block(document, format_command(command["argv"]))
+
+
+def add_configuration_section(document: object, config: dict, slots: list[dict]) -> None:
+    document.add_heading(config["id"], 2)
+    document.add_paragraph(f"Artifact hashes unchanged after run: {config.get('artifacts_unchanged', False)}")
+    if config.get("preflight_failure"):
+        document.add_paragraph("Runtime preflight: " + config["preflight_failure"])
+    selected = [slot for slot in slots if slot["configuration"] == config["id"]]
+    rows = [
+        [row[1], row[2], row[10], row[3], f"{row[4]} / {row[5]}", f"{row[6]} / {row[7]} / {row[8]}", row[9]]
+        for row in comparison_rows(selected)
+    ]
+    add_table(
+        document, ["App", "Status", "Warnings", "Attempts", "Plans /\nevents", "Reads / other /\nwrites", "JSON\nbytes"],
+        rows, (0,), (1.7, 0.7, 0.75, 0.7, 0.8, 1.2, 1.05), {1: "verdict", 2: "warnings"},
+    )
+    for slot in selected:
+        add_slot_section(document, slot)
+
+
+def add_comparison_section(document: object, slots: list[dict]) -> None:
     document.add_heading("Cross-configuration comparison", 1)
     document.add_paragraph(
         "The CSV lists per-app operation counts and compact JSON sizes for rough comparison. "
         "Different Spark optimizers, duplicated read nodes, cache/RDD boundaries and generated IDs can differ legitimately. "
         "Raw graph equality is not asserted. Unexpected differences still require the evidence review described in dev/e2e/AGENTS.md."
     )
-    for app in sorted({slot["app"] for slot in summary["slots"]}):
-        samples = [slot for slot in summary["slots"] if slot["app"] == app and slot["latest"]["verdict"] == "PASS"]
+    for app in sorted({slot["app"] for slot in slots}):
+        samples = [slot for slot in slots if slot["app"] == app and slot["latest"]["verdict"] == "PASS"]
         sizes = [slot["latest"]["metrics"]["compact_json_bytes"] for slot in samples]
         if len(sizes) > 1:
             document.add_paragraph(f"{app}: {len(sizes)} passing configurations; compact JSON size range {min(sizes)}-{max(sizes)} bytes.")
+
+
+def add_evidence_section(document: object, roots: list[Path], configurations: list[dict]) -> None:
     document.add_heading("Limitations and evidence", 1)
     document.add_paragraph(
         "Supplied examples with synthetic local fixtures only; no external-service or intentional-failure examples. "
@@ -378,7 +409,7 @@ def generate_report(roots: list[Path], destination: Path) -> None:
         add_inline_code(document, "Results: ", str(root / "results.json"))
     artifacts = sorted({
         (path, digest)
-        for config in summary["configurations"] for path, digest in config.get("artifacts", {}).items()
+        for config in configurations for path, digest in config.get("artifacts", {}).items()
     })
     if artifacts:
         document.add_heading("Appendix: artifact fingerprints", 1)
@@ -390,13 +421,38 @@ def generate_report(roots: list[Path], destination: Path) -> None:
         for path, digest in artifacts:
             add_inline_code(document, "Artifact: ", path)
             add_inline_code(document, "SHA-256: ", digest)
-    document.save(destination)
+
+
+def validate_report(destination: Path, slots: list[dict]) -> None:
+    from docx import Document
+
     with zipfile.ZipFile(destination) as archive:
         if archive.testzip() is not None:
             raise ValueError("Invalid Word archive")
     reopened = Document(destination)
     headings = {paragraph.text for paragraph in reopened.paragraphs}
-    for slot in summary["slots"]:
+    for slot in slots:
         if f"{slot['app']}: {slot['latest']['verdict']}" not in headings:
             raise ValueError("Missing report slot")
+
+
+def generate_report(roots: list[Path], destination: Path) -> None:
+    from docx import Document
+
+    summary = collect_results(roots)
+    write_summary_files(summary, destination)
+    document = Document()
+    configure_document(document)
+    bundles: dict[str, list[dict]] = defaultdict(list)
+    for config in summary["configurations"]:
+        bundles[config["bundle"]].append(config)
+    add_overview(document, summary, bundles)
+    for bundle, configurations in bundles.items():
+        document.add_heading(Path(bundle).name, 1)
+        for config in configurations:
+            add_configuration_section(document, config, summary["slots"])
+    add_comparison_section(document, summary["slots"])
+    add_evidence_section(document, roots, summary["configurations"])
+    document.save(destination)
+    validate_report(destination, summary["slots"])
     print(f"Report: {destination}", flush=True)

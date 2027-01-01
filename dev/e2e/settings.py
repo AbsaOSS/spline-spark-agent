@@ -43,35 +43,64 @@ def load_settings(path: Path) -> Settings:
     except tomllib.TOMLDecodeError as error:
         raise ValueError(f"Invalid TOML in E2E settings file: {path}") from error
 
-    def mapping(name: str) -> dict:
-        value = values.get(name)
-        if not isinstance(value, dict):
-            raise ValueError(f"{name} must be a TOML table in {path}")
-        return value
+    java_versions = _load_java_versions(values, path)
+    apps = _load_apps(values, path)
+    prerequisites = _load_prerequisites(values, apps, path)
+    timeouts = _mapping(values, "timeouts", path)
+    provisioning = _mapping(values, "provisioning", path)
+    spark_workers = _positive_integer(provisioning, "spark_workers", "provisioning", path)
+    return Settings(
+        java_versions=java_versions,
+        apps=apps, prerequisites=prerequisites, spark_workers=spark_workers,
+        network_timeout=_positive_integer(timeouts, "network", "timeouts", path),
+        download_timeout=_positive_integer(timeouts, "download", "timeouts", path),
+        jdk_install_timeout=_positive_integer(timeouts, "jdk_install", "timeouts", path),
+        jdk_version_timeout=_positive_integer(timeouts, "jdk_version", "timeouts", path),
+        job_timeout=_positive_integer(timeouts, "job", "timeouts", path),
+        process_shutdown_timeout=_positive_integer(timeouts, "process_shutdown", "timeouts", path),
+    )
 
-    def timeout(name: str) -> int:
-        value = timeouts.get(name)
-        if type(value) is not int or value <= 0:
-            raise ValueError(f"timeouts.{name} must be a positive integer in {path}")
-        return value
 
-    java_versions = mapping("java_versions")
+def _mapping(values: dict, name: str, path: Path) -> dict:
+    value = values.get(name)
+    if not isinstance(value, dict):
+        raise ValueError(f"{name} must be a TOML table in {path}")
+    return value
+
+
+def _positive_integer(values: dict, name: str, section: str, path: Path) -> int:
+    value = values.get(name)
+    if not isinstance(value, int) or isinstance(value, bool) or value <= 0:
+        raise ValueError(f"{section}.{name} must be a positive integer in {path}")
+    return value
+
+
+def _load_java_versions(values: dict, path: Path) -> dict[int, str]:
+    java_versions = _mapping(values, "java_versions", path)
     if set(java_versions) != {"8", "11", "17"} or any(
         not isinstance(version, str) or not re.fullmatch(rf"{major}\.[A-Za-z0-9.+_-]+", version)
         for major, version in java_versions.items()
     ):
         raise ValueError(f"java_versions must provide SDKMAN identifiers for Java 8, 11 and 17 in {path}")
-    apps = mapping("apps")
+    return {int(major): version for major, version in java_versions.items()}
+
+
+def _load_apps(values: dict, path: Path) -> dict[str, str]:
+    apps = _mapping(values, "apps", path)
     if not apps or any(
-        not re.fullmatch(r"[A-Za-z][A-Za-z0-9_]*", name)
+        not re.fullmatch(r"[A-Za-z]\w*", name, flags=re.ASCII)
         or not isinstance(class_name, str)
         or not re.fullmatch(r"[A-Za-z_$][A-Za-z0-9_$]*(?:\.[A-Za-z_$][A-Za-z0-9_$]*)+", class_name)
         for name, class_name in apps.items()
     ):
         raise ValueError(f"apps must map job names to fully qualified Java/Scala classes in {path}")
+    return apps
+
+
+def _load_prerequisites(values: dict, apps: dict[str, str], path: Path) -> dict[str, tuple[str, str]]:
     prerequisites: dict[str, tuple[str, str]] = {}
     order = {name: index for index, name in enumerate(apps)}
-    for consumer, prerequisite in mapping("prerequisites").items():
+    for consumer, prerequisite in _mapping(values, "prerequisites", path).items():
         if not isinstance(prerequisite, list) or len(prerequisite) != 2 or not all(
             isinstance(value, str) for value in prerequisite
         ):
@@ -83,18 +112,7 @@ def load_settings(path: Path) -> Settings:
         if not output.parts or output.is_absolute() or ".." in output.parts:
             raise ValueError(f"prerequisites output paths must be relative to data/output in {path}")
         prerequisites[consumer] = (producer, source)
-    timeouts = mapping("timeouts")
-    provisioning = mapping("provisioning")
-    spark_workers = provisioning.get("spark_workers")
-    if type(spark_workers) is not int or spark_workers <= 0:
-        raise ValueError(f"provisioning.spark_workers must be a positive integer in {path}")
-    return Settings(
-        java_versions={int(major): version for major, version in java_versions.items()},
-        apps=apps, prerequisites=prerequisites, spark_workers=spark_workers,
-        network_timeout=timeout("network"), download_timeout=timeout("download"),
-        jdk_install_timeout=timeout("jdk_install"), jdk_version_timeout=timeout("jdk_version"),
-        job_timeout=timeout("job"), process_shutdown_timeout=timeout("process_shutdown"),
-    )
+    return prerequisites
 
 
 SETTINGS = load_settings(Path(__file__).resolve().with_name("config.toml"))

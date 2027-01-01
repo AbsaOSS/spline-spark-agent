@@ -1,0 +1,159 @@
+# Copyright 2026 ABSA Group Limited
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+import json
+import tempfile
+import unittest
+import zipfile
+from dataclasses import replace
+from pathlib import Path
+from unittest.mock import patch
+
+import run as runner
+from run import Configuration, preflight, run_suite
+from workloads import APPS
+
+
+class PreflightTests(unittest.TestCase):
+    def setUp(self) -> None:
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.root = Path(temporary.name)
+        self.config = Configuration(
+            id="dummy", spark_version="3.5.10", java_major=17, spark_home=self.root / "spark",
+            java_home=self.root / "java", bundle=self.root / "spark-3.5-spline-agent-bundle_2.13-1.0.jar",
+            examples=self.root / "examples_2.13-1.0.jar",
+        )
+        (self.config.java_home / "bin").mkdir(parents=True)
+        for executable in ("java", "javac", "jar"):
+            (self.config.java_home / "bin" / executable).touch()
+        self.config.bundle.touch()
+        with zipfile.ZipFile(self.config.examples, "w") as archive:
+            for class_name in APPS.values():
+                archive.writestr(class_name.replace(".", "/") + ".class", b"dummy class")
+        stock = self.config.spark_home / "examples/jars/spark-examples_2.13-3.5.10.jar"
+        stock.parent.mkdir(parents=True)
+        stock.touch()
+        self.runtime = {
+            "SPARK": "3.5.10", "SCALA": "2.13.99", "HADOOP": "3.3.0-dummy",
+            "JAVA_VENDOR": "Dummy vendor", "JAVA_RUNTIME": "17-dummy", "JAVA_SPEC": "17",
+            "ARCH": "dummy-arch", "PROCESSORS": "2",
+        }
+        self.commands: list[tuple[str, list[str]]] = []
+        self.outcomes: dict[str, tuple[int, bool]] = {}
+
+    def test_packaged_probe_commands_and_runtime_for_supported_java_majors(self) -> None:
+        for major in (8, 11, 17):
+            with self.subTest(major=major):
+                config = replace(self.config, java_major=major)
+                self.runtime["JAVA_SPEC"] = "1.8" if major == 8 else str(major)
+                self.commands.clear()
+                root = self.root / f"java-{major}"
+                with patch("run.launch", side_effect=self._launch):
+                    values = preflight(config, root, 7)
+                work = root / "preflight/work"
+                classes = work / "classes"
+                self.assertEqual(self.commands[0], ("compile", [
+                    str(config.java_home / "bin/javac"), "-cp", str(config.spark_home / "jars/*"),
+                    "-d", str(classes), str(Path(runner.__file__).parent / "RuntimeProbe.java"),
+                ]))
+                self.assertEqual(self.commands[1], ("package", [
+                    str(config.java_home / "bin/jar"), "cf", str(work / "probe.jar"),
+                    "-C", str(classes), "za/co/absa/spline/e2e/RuntimeProbe.class",
+                ]))
+                probe = self.commands[2][1]
+                self.assertEqual(probe[-3:], ["--class", "za.co.absa.spline.e2e.RuntimeProbe", str(work / "probe.jar")])
+                self.assertEqual("--add-opens" in probe[probe.index("--driver-java-options") + 1], major == 17)
+                self.assertEqual([name for name, _ in self.commands], ["compile", "package", "probe", "spark-pi"])
+                self.assertEqual(values, self.runtime)
+                self.assertEqual(json.loads((root / "preflight/versions.json").read_text()), self.runtime)
+
+    def test_probe_runtime_mismatch_or_missing_fields_stops_before_stock_job(self) -> None:
+        runtime = self.runtime.copy()
+        for key, value in (
+            ("SPARK", "3.4.10"), ("SCALA", "2.12.99"), ("JAVA_SPEC", "11"),
+            ("PROCESSORS", "4"), ("HADOOP", None),
+        ):
+            with self.subTest(key=key):
+                self.runtime = runtime.copy()
+                if value is None:
+                    del self.runtime[key]
+                else:
+                    self.runtime[key] = value
+                self.commands.clear()
+                root = self.root / key
+                with patch("run.launch", side_effect=self._launch), self.assertRaisesRegex(
+                    ValueError, "Probed runtime does not match",
+                ):
+                    preflight(self.config, root, 7)
+                self.assertEqual([name for name, _ in self.commands], ["compile", "package", "probe"])
+                self.assertFalse((root / "preflight/versions.json").exists())
+
+    def test_nonzero_exit_or_timeout_stops_at_failing_preflight_stage(self) -> None:
+        stages = ["compile", "package", "probe", "spark-pi"]
+        for index, stage in enumerate(stages):
+            for exit_code, timed_out in ((1, False), (0, True)):
+                with self.subTest(stage=stage, exit_code=exit_code, timed_out=timed_out):
+                    self.commands.clear()
+                    self.outcomes = {stage: (exit_code, timed_out)}
+                    root = self.root / f"{stage}-{timed_out}"
+                    message = "Stock Spark job failed" if stage == "spark-pi" else f"Runtime preflight {stage} failed"
+                    with patch("run.launch", side_effect=self._launch), self.assertRaisesRegex(ValueError, message):
+                        preflight(self.config, root, 7)
+                    self.assertEqual([name for name, _ in self.commands], stages[:index + 1])
+                    self.assertFalse((root / "preflight/versions.json").exists())
+
+    def test_examples_missing_selected_main_classes_prevents_process_launch(self) -> None:
+        with zipfile.ZipFile(self.config.examples, "w"):
+            pass
+        root = self.root / "missing-main"
+        with patch("run.launch") as execute, self.assertRaisesRegex(ValueError, "missing selected main classes"):
+            preflight(self.config, root, 7)
+        execute.assert_not_called()
+
+    def test_interruption_retains_completed_slot_and_remaining_slot_accounting(self) -> None:
+        output = self.root / "results"
+        apps = ["UnionJob", "JavaExampleJob"]
+        failed = {"app": "UnionJob", "verdict": "FAIL", "application_status": "FAIL", "reason": "Dummy failure"}
+        with (
+            patch("run.preflight", return_value=self.runtime),
+            patch("run.run_app", side_effect=[failed, KeyboardInterrupt]),
+            self.assertRaises(KeyboardInterrupt),
+        ):
+            run_suite([self.config], output, apps, 7)
+        results = json.loads((output / "results.json").read_text())
+        self.assertEqual(results["schema_version"], 1)
+        self.assertEqual(results["configurations"][0]["slots"], [
+            failed, {"app": "JavaExampleJob", "verdict": "BLOCKED", "reason": "Not executed"},
+        ])
+        self.assertEqual(json.loads((output / "dummy/runs/UnionJob/result.json").read_text()), failed)
+
+    def _launch(
+        self, config: Configuration, directory: Path, command: list[str], work: Path, timeout: int,
+    ) -> dict:
+        self.commands.append((directory.name, command))
+        directory.mkdir(parents=True)
+        stdout = ""
+        if directory.name == "probe":
+            stdout = "dummy log\nSPARK=dummy-old\n"
+            stdout += "\n".join(f"{key}={value}" for key, value in self.runtime.items()) + "\nUNKNOWN=ignored\n"
+        elif directory.name == "spark-pi":
+            stdout = "Pi is roughly 3.14"
+        (directory / "stdout.log").write_text(stdout, encoding="utf-8")
+        exit_code, timed_out = self.outcomes.get(directory.name, (0, False))
+        return {"exit_code": exit_code, "timed_out": timed_out}
+
+
+if __name__ == "__main__":
+    unittest.main()

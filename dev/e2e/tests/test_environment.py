@@ -13,8 +13,10 @@
 # limitations under the License.
 
 import hashlib
+import io
 import json
 import sys
+import tarfile
 import tempfile
 import unittest
 from pathlib import Path
@@ -22,10 +24,11 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from environment import main, python_command, tool_environment
-from cache_paths import cache_path
 import bootstrap
 import matrix
+import run as runner
+from cache_paths import cache_path
+from environment import main, python_command, tool_environment
 
 
 class CachePathTests(unittest.TestCase):
@@ -97,6 +100,82 @@ class EnvironmentTests(unittest.TestCase):
             install.assert_not_called()
             launch.assert_called_once_with([str(python), str(repo / "dev/e2e/matrix.py"), *arguments])
 
+    def test_matrix_and_runner_parsers_preserve_explicit_local_path_controls(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            cache = Path(temporary).resolve()
+            python = cache / "venv/bin/python"
+            python.parent.mkdir(parents=True)
+            python.touch()
+            repo = Path(__file__).resolve().parents[3]
+            requirements = repo / "dev/e2e/requirements.txt"
+            (cache / "venv/requirements.sha256").write_text(hashlib.sha256(requirements.read_bytes()).hexdigest())
+            runtime_cache = cache / "dummy runtime cache"
+            output = cache / "dummy output; $(dummy)"
+            configuration = runtime_cache / "configuration.json"
+            arguments = [
+                "run", "--cache", str(runtime_cache), "--output", str(output),
+                "--spark", "3.2-3.5", "--scala", "2.12,2.13",
+            ]
+            commands: list[list[str]] = []
+
+            def dispatch(command: list[str]) -> int:
+                commands.append(command)
+                with patch.object(sys, "argv", command[1:]):
+                    if command[1] == str(repo / "dev/e2e/matrix.py"):
+                        return matrix.main()
+                    self.assertEqual(command[1:3], [str(repo / "dev/e2e/run.py"), "run"])
+                    return runner.main()
+
+            with patch.dict("os.environ", {"E2E_CACHE": str(cache)}), \
+                    patch.object(sys, "argv", ["environment.py", *arguments]), \
+                    patch("environment.subprocess.run") as install, \
+                    patch("environment.subprocess.call", side_effect=dispatch), \
+                    patch("bootstrap.prepare", return_value=configuration) as prepare, \
+                    patch("run.load_configurations", return_value=[]) as load, \
+                    patch("run.run_suite", return_value={"configurations": []}) as suite, \
+                    patch("report.generate_report") as report:
+                self.assertEqual(main(), 0)
+            install.assert_not_called()
+            prepare.assert_called_once_with(repo / "dist", runtime_cache, "3.2-3.5", "2.12,2.13")
+            load.assert_called_once_with(configuration)
+            self.assertEqual(suite.call_args.args[1], output)
+            report.assert_called_once_with([output], output / "report.docx")
+            self.assertEqual(len(commands), 2)
+            self.assertEqual(commands[0][:2], [str(python), str(repo / "dev/e2e/matrix.py")])
+            self.assertFalse(output.exists())
+
+    def test_matrix_parser_rejects_interpreter_and_unrelated_options_before_provisioning(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            cache = Path(temporary).resolve()
+            python = cache / "venv/bin/python"
+            python.parent.mkdir(parents=True)
+            python.touch()
+            requirements = Path(__file__).resolve().parents[1] / "requirements.txt"
+            (cache / "venv/requirements.sha256").write_text(hashlib.sha256(requirements.read_bytes()).hexdigest())
+
+            def dispatch(command: list[str]) -> int:
+                with patch.object(sys, "argv", command[1:]):
+                    return matrix.main()
+
+            for arguments in (
+                ["-c", "dummy"], ["-m", "dummy"], ["run", "-c", "dummy"],
+                ["run", "--start-directory", "/dummy/tests"],
+                ["run", "--config", "/dummy/config.json"],
+                ["run", "--app", "DummyApp"], ["report", "--output", "/dummy/report.docx"],
+            ):
+                with self.subTest(arguments=arguments):
+                    with patch.dict("os.environ", {"E2E_CACHE": str(cache)}), \
+                            patch.object(sys, "argv", ["environment.py", *arguments]), \
+                            patch("environment.subprocess.run") as install, \
+                            patch("environment.subprocess.call", side_effect=dispatch) as launch, \
+                            patch("bootstrap.prepare") as prepare, patch("sys.stderr", io.StringIO()), \
+                            self.assertRaises(SystemExit) as error:
+                        main()
+                    self.assertEqual(error.exception.code, 2)
+                    install.assert_not_called()
+                    prepare.assert_not_called()
+                    launch.assert_called_once()
+
     def test_self_test_runs_unittest_without_runtime_preparation_and_preserves_exit_code(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             cache = Path(temporary).resolve()
@@ -153,6 +232,78 @@ class EnvironmentTests(unittest.TestCase):
                     python_command(cache)
             execute.assert_not_called()
             self.assertFalse((cache / "tools").exists())
+
+    def test_verified_uv_archive_is_reused_and_installs_only_managed_python(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            cache = Path(temporary)
+            name = "uv-aarch64-apple-darwin"
+            stream = io.BytesIO()
+            with tarfile.open(fileobj=stream, mode="w:gz") as archive:
+                member = tarfile.TarInfo(name + "/uv")
+                member.size = len(b"synthetic executable")
+                archive.addfile(member, io.BytesIO(b"synthetic executable"))
+            data = stream.getvalue()
+            expected = hashlib.sha256(data).hexdigest()
+            url = "https://github.com/astral-sh/uv/releases/download/dummy/" + name + ".tar.gz"
+            release = {"assets": [
+                {"name": name + ".tar.gz", "browser_download_url": url},
+                {"name": name + ".tar.gz.sha256", "browser_download_url": url + ".sha256"},
+            ]}
+            managed_python = str(cache / "python/bin/python3.13")
+            with patch("environment.shutil.which", return_value=None), \
+                    patch("environment.platform.machine", return_value="arm64"), \
+                    patch("environment.platform.system", return_value="Darwin"), \
+                    patch("environment.read_url", side_effect=[
+                        json.dumps(release).encode(), expected.encode(), data,
+                    ]) as read, \
+                    patch("environment.subprocess.run") as execute:
+                execute.return_value.stdout = managed_python + "\n"
+                self.assertEqual(python_command(cache), managed_python)
+                self.assertEqual(python_command(cache), managed_python)
+            self.assertEqual(read.call_count, 3)
+            uv = str(cache / "tools" / name / name / "uv")
+            self.assertEqual(
+                [call.args[0] for call in execute.call_args_list],
+                [
+                    [uv, "python", "install", "3.13"],
+                    [uv, "python", "find", "--managed-python", "3.13"],
+                ] * 2,
+            )
+            provenance = json.loads((cache / "tools" / name / "provenance.json").read_text())
+            self.assertEqual(provenance, {"url": url, "sha256": expected})
+
+    def test_uv_archive_rejects_traversal_and_links_before_execution(self) -> None:
+        for member_name, kind in (
+            ("../escape", tarfile.REGTYPE),
+            ("/absolute", tarfile.REGTYPE),
+            ("uv-aarch64-apple-darwin/uv", tarfile.SYMTYPE),
+        ):
+            with self.subTest(member=member_name), tempfile.TemporaryDirectory() as temporary:
+                cache = Path(temporary)
+                name = "uv-aarch64-apple-darwin.tar.gz"
+                stream = io.BytesIO()
+                with tarfile.open(fileobj=stream, mode="w:gz") as archive:
+                    member = tarfile.TarInfo(member_name)
+                    member.type = kind
+                    member.linkname = "/dummy"
+                    archive.addfile(member)
+                data = stream.getvalue()
+                url = "https://github.com/astral-sh/uv/releases/download/dummy/" + name
+                release = {"assets": [
+                    {"name": name, "browser_download_url": url},
+                    {"name": name + ".sha256", "browser_download_url": url + ".sha256"},
+                ]}
+                with patch("environment.shutil.which", return_value=None), \
+                        patch("environment.platform.machine", return_value="arm64"), \
+                        patch("environment.platform.system", return_value="Darwin"), \
+                        patch("environment.read_url", side_effect=[
+                            json.dumps(release).encode(), hashlib.sha256(data).hexdigest().encode(), data,
+                        ]), patch("environment.subprocess.run") as execute, \
+                        self.assertRaisesRegex(ValueError, "Unsafe uv archive member"):
+                    python_command(cache)
+                execute.assert_not_called()
+                self.assertFalse((cache / "tools/escape").exists())
+                self.assertEqual(list((cache / "tools").iterdir()), [])
 
     def test_tool_environment_does_not_inherit_personal_settings(self) -> None:
         with tempfile.TemporaryDirectory() as temporary, patch.dict("os.environ", {"DUMMY_PRIVATE_SETTING": "dummy"}):

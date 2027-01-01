@@ -22,15 +22,16 @@ Spark campaign.
 
 ## Evidence
 
-Runs are stored under the repository's `dist/e2e-test-results/`. Accounting is saved
-in `results.json` before execution; completed runs also include `report.docx`,
-`report.json`, `report.csv`, synthetic fixtures and per-configuration evidence.
-Interrupted runs may have incomplete evidence and no reports. Inspect the result
-summary first, then consult the relevant manifest, recorded command, logs and parsed lineage
-for any app or configuration that needs investigation. The user cache contains
-runtime provenance. Older runs may also contain output-validation evidence;
-preserve it without treating it as a current requirement. Initialization alone
-creates configuration/provenance in the user cache, not a Spark test result.
+Runs are stored under the repository's `dist/e2e-test-results/`. Accounting is
+saved in `results.json` before execution; completed runs also include
+`report.docx`, `report.json`, `report.csv`, synthetic fixtures and
+per-configuration evidence. Interrupted runs may have incomplete evidence and
+no reports. Inspect the result summary first, then consult the relevant
+manifest, recorded command, logs and parsed lineage for any app or
+configuration that needs investigation. The user cache contains runtime
+provenance. Older runs may also contain output-validation evidence; preserve it
+without treating it as a current requirement. Initialization alone creates
+configuration/provenance in the user cache, not a Spark test result.
 
 ## Investigation
 

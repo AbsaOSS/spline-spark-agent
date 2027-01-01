@@ -16,14 +16,16 @@ limitations under the License.
 
 # Real-Spark bundle smoke tests
 
-This harness submits the supplied compiled examples to real local Apache Spark distributions
-with a supplied Spline bundle on `--jars`. It needs no Spline server or mock and does
-not rebuild or repair the JARs under test. This is the automated recipe for
+This harness submits the supplied compiled examples to real local Apache Spark
+distributions with a supplied Spline bundle on `--jars`. It needs no Spline
+server or mock and does not rebuild or repair the JARs under test. This is the
+automated recipe for
 [#950](https://github.com/AbsaOSS/spline-spark-agent/issues/950).
 
 Use the Make targets below to prepare a reusable tool cache and conduct a
-filtered or full smoke-test matrix. Only ready-to-use Hadoop-bundled distributions
-are included; exhaustive distribution and connector coverage is not the goal.
+filtered or full smoke-test matrix. Only ready-to-use Hadoop-bundled
+distributions are included; exhaustive distribution and connector coverage is
+not the goal.
 The runner automates submission, isolation, structural lineage checks,
 plan/event correlation, accounting and Word reporting. It does not validate
 application output values or app-specific lineage semantics.
@@ -33,9 +35,10 @@ For AI-assisted review of retained evidence, see [AGENTS.md](AGENTS.md).
 
 From the repository root, with already-built JARs in `dist/`:
 
-Supply `spark-<Spark major.minor>-spline-agent-bundle_<Scala binary>-<agent version>.jar`
-and the matching `examples_<Scala binary>-<agent version>.jar`. Preparation fails
-if matching examples are missing; it does not build or download these JARs.
+Supply `spark-<Spark major.minor>-spline-agent-bundle_<Scala binary>-<agent
+version>.jar` and the matching `examples_<Scala binary>-<agent version>.jar`.
+Preparation fails if matching examples are missing; it does not build or
+download these JARs.
 
 ```bash
 make e2e:init
@@ -46,12 +49,12 @@ make e2e SPARK=3.2-3.5 SCALA=2.12,2.13
 Bare `make e2e` prints usage without preparing tools or running tests. Supply
 `SPARK`, `SCALA`, or both to run a filtered matrix. The filtered target prepares
 missing prerequisites automatically, so separate initialization is optional.
-`e2e:init` prepares tools and distributions and generates the configuration without
-running Spark tests. `e2e:all` ignores version selectors and tests all supplied
-bundles with matching Hadoop-bundled official binaries. No target rebuilds the
-supplied JARs. The supported combinations refer to supplied bundles with matching
-official Hadoop-bundled binaries, not every combination in the project's agent
-compatibility matrix.
+`e2e:init` prepares tools and distributions and generates the configuration
+without running Spark tests. `e2e:all` ignores version selectors and tests all
+supplied bundles with matching Hadoop-bundled official binaries. No target
+rebuilds the supplied JARs. The supported combinations refer to supplied bundles
+with matching official Hadoop-bundled binaries, not every combination in the
+project's agent compatibility matrix.
 
 Both `SPARK` and `SCALA` accept major.minor versions, comma-separated lists, and
 inclusive ranges. Numeric ordering is used (2.10 follows 2.9). Quote values
@@ -66,41 +69,44 @@ make e2e SPARK='3.2, 3.4-3.5' SCALA=2.12-2.13
 
 ### Harness settings
 
-Edit [`config.toml`](config.toml) to configure SDKMAN JDK identifiers, fully qualified
-Spark job classes, producer/consumer prerequisites, the number of parallel Spark
-provisioning workers, and Spark/JDK provisioning and job timeouts. Python 3.11+
-reads it with the standard-library TOML parser. The harness reads this explicit file
-regardless of the working directory, without loading other configuration files or
-expanding environment variables.
+Edit [`config.toml`](config.toml) to configure SDKMAN JDK identifiers, fully
+qualified Spark job classes, producer/consumer prerequisites, the number of
+parallel Spark provisioning workers, and Spark/JDK provisioning and job
+timeouts. Python 3.11+ reads it with the standard-library TOML parser. The
+harness reads this explicit file regardless of the working directory, without
+loading other configuration files or expanding environment variables.
 Missing or invalid harness settings fail before JDK/Spark provisioning.
 
-The `[apps]` table determines execution order. Keep producers before their consumers,
-and update `[prerequisites]` when changing the job list. Prerequisite paths are relative
-to the producer's `data/output` directory. Selecting a consumer with `--app` also selects
-its required producers. JDK identifiers must match the supported Java 8/11/17 majors;
-the Spark-to-Java compatibility policy remains in code.
+The `[apps]` table determines execution order. Keep producers before their
+consumers, and update `[prerequisites]` when changing the job list. Prerequisite
+paths are relative to the producer's `data/output` directory. Selecting a
+consumer with `--app` also selects its required producers. JDK identifiers must
+match the supported Java 8/11/17 majors; the Spark-to-Java compatibility policy
+remains in code.
 
-All `[timeouts]` values must be positive integers in seconds. The runner's `--timeout`
-option overrides the configured `job` timeout. The initial Python/uv environment setup
-remains independent of these Spark/JDK settings.
+All `[timeouts]` values must be positive integers in seconds. The runner's
+`--timeout` option overrides the configured `job` timeout. The initial Python/uv
+environment setup remains independent of these Spark/JDK settings.
 
-`[provisioning].spark_workers` must be a positive integer and bounds concurrent Spark
-archive downloads and extraction (configured default: 3; set to 1 for sequential
-Spark provisioning). JDK setup remains sequential. In an interactive terminal,
-`make e2e:init` shows a per-distribution progress bar through download, extraction and validation; byte
-progress is shown when the server reports the archive size. Before Spark provisioning,
-each SDKMAN JDK shows an activity spinner and elapsed time until installation/reuse and
-validation finish, without estimating a download percentage. Progress rendering is
-disabled when standard error is redirected; plain preparation messages remain available.
+`[provisioning].spark_workers` must be a positive integer and bounds concurrent
+Spark archive downloads and extraction (configured default: 3; set to 1 for
+sequential Spark provisioning). JDK setup remains sequential. In an interactive
+terminal, `make e2e:init` shows a per-distribution progress bar through
+download, extraction and validation; byte progress is shown when the server
+reports the archive size. Before Spark provisioning, each SDKMAN JDK shows an
+activity spinner and elapsed time until installation/reuse and validation
+finish, without estimating a download percentage. Progress rendering is
+disabled when standard error is redirected; plain preparation messages remain
+available.
 The same progress displays apply when a matrix target prepares missing runtimes.
 An overlapping initialization using the same cache fails rather than sharing it.
 If provisioning fails, no new runnable configuration is published and no Spark
 jobs start; already verified cache entries remain reusable.
 
 The default cache is `~/Library/Caches/spline-spark-agent/e2e` on macOS, and
-`${XDG_CACHE_HOME:-~/.cache}/spline-spark-agent/e2e` on Linux (a relative `XDG_CACHE_HOME`
-is ignored). It is reused between runs. The OS or user may clear cache directories.
-Choose a different cache location if desired:
+`${XDG_CACHE_HOME:-~/.cache}/spline-spark-agent/e2e` on Linux (a relative
+`XDG_CACHE_HOME` is ignored). It is reused between runs. The OS or user may
+clear cache directories. Choose a different cache location if desired:
 
 ```bash
 make e2e:init E2E_CACHE="$HOME/Downloads/spline-spark-agent/e2e"
@@ -109,30 +115,46 @@ make e2e SPARK=3.5 SCALA=2.13 E2E_CACHE="$HOME/Downloads/spline-spark-agent/e2e"
 
 Use the same cache for initialization and subsequent runs. Preparation downloads
 verified Hadoop-bundled Spark archives and installs supported full JDKs through
-an existing [SDKMAN](https://sdkman.io/install/) installation. SDKMAN is a development
-environment prerequisite, including in CI; bootstrap does not install it.
-Set `SDKMAN_DIR` if it is installed outside `~/.sdkman`. Runnable configurations are
-generated inside the cache. Python requirements are installed
+an existing [SDKMAN](https://sdkman.io/install/) installation. SDKMAN is a
+development environment prerequisite, including in CI; bootstrap does not
+install it. Set `SDKMAN_DIR` if it is installed outside `~/.sdkman`. Runnable
+configurations are generated inside the cache. Python requirements are installed
 into a cache-local venv; an installed Python 3.11-3.13 is preferred. Otherwise,
 uv provisions Python 3.13; if uv is missing it is downloaded with checksum
-verification. A host `python3` (3.9+) and internet access are needed for bootstrap;
-`E2E_PYTHON` can override the interpreter used by Make. No system-wide installation
-is needed. Maven is not required by the harness.
+verification. A host `python3` (3.9+) and internet access are needed for
+bootstrap; `E2E_PYTHON` can override the interpreter used by Make. No
+system-wide installation is needed. Maven is not required by the harness.
 Existing temporary caches are not moved automatically; set `E2E_CACHE` to the
 old location to continue using one.
 
-There is no Spark/JVM dependency resolution or separate Hadoop-client provisioning.
-Spark supplies its own runtime libraries; workloads use only built-in formats
-and SQL operations. Existing Maven caches are left untouched but no longer used.
+### Download origins and local trust
+
+Spark index/archive requests allow only `archive.apache.org`,
+`downloads.apache.org`, and `dlcdn.apache.org`. The uv bootstrap allows
+`api.github.com`, `github.com`, `release-assets.githubusercontent.com`,
+`objects.githubusercontent.com`, and `github-releases.githubusercontent.com`.
+These requests require HTTPS on the default port or port 443, reject userinfo,
+and validate every redirect before following it. This policy does not govern
+downloads performed by SDKMAN, pip, or uv itself.
+
+The harness is a trusted local developer tool. Executable paths, caches,
+configuration files, and output locations must be controlled by trusted local
+callers. Cache/output options intentionally select local filesystem paths;
+do not expose the CLI as a service accepting untrusted arguments.
+
+There is no Spark/JVM dependency resolution or separate Hadoop-client
+provisioning. Spark supplies its own runtime libraries; workloads use only
+built-in formats and SQL operations. Existing Maven caches are left untouched
+but no longer used.
 
 Each matrix invocation creates a fresh
 `dist/e2e-test-results/matrix-<unique-id>/` directory and prints its location.
 Completed runs contain the Word report, JSON/CSV summaries, raw logs, captured
 lineage and job outputs; interrupted runs may have only partial evidence.
 The cache retains a frozen discovery inventory per checkout/input-JAR identity
-and generates a new configuration after JARs are rebuilt, while reusing downloaded
-tools. Use a new cache directory to intentionally refresh Spark patches for
-unchanged inputs.
+and generates a new configuration after JARs are rebuilt, while reusing
+downloaded tools. Use a new cache directory to intentionally refresh Spark
+patches for unchanged inputs.
 Final cross-version lineage interpretation remains a review step, not a claim
 that operation counts alone prove semantic correctness.
 
@@ -140,45 +162,52 @@ that operation counts alone prove semantic correctness.
 
 Bootstrap reads the official current/archived Apache indexes and selects the
 latest stable patch in each minor line present in the supplied bundle filenames.
-It enumerates matching Hadoop-bundled binary packaging variants, not Hadoop-free,
-source/PySpark/SparkR archives or unsupported Scala pairs. A combination with no
-ready-to-use binary is skipped; explicitly selecting it fails if no supported
-combination remains. For example, Spark 2.4 / Scala 2.12 is excluded.
+It enumerates matching Hadoop-bundled binary packaging variants, not
+Hadoop-free, source/PySpark/SparkR archives or unsupported Scala pairs. A
+combination with no ready-to-use binary is skipped; explicitly selecting it
+fails if no supported combination remains. For example, Spark 2.4 / Scala 2.12
+is excluded.
 Old frozen inventories are also filtered without deleting them.
 The frozen inventory, download provenance,
 and generated runnable configurations remain in the cache.
 
-The test policy is Java 8 for Spark 2.x, Java 11 for Spark 3.0-3.2 and Java 17 for
-Spark 3.3-3.5. Bootstrap installs the native JDKs pinned in `config.toml`, only as
-needed by the selected distributions. The default Java 8 identifier matches the project's `.sdkmanrc`.
+The test policy is Java 8 for Spark 2.x, Java 11 for Spark 3.0-3.2 and Java 17
+for Spark 3.3-3.5. Bootstrap installs the native JDKs pinned in `config.toml`,
+only as needed by the selected distributions. The default Java 8 identifier
+matches the project's `.sdkmanrc`.
 Missing JDK versions are installed sequentially in isolated SDKMAN workspaces.
-Installed JDKs are reused from SDKMAN's normal candidates directory, not `E2E_CACHE`.
-The user's SDKMAN configuration, default Java and shared temporary files are not changed.
+Installed JDKs are reused from SDKMAN's normal candidates directory, not
+`E2E_CACHE`. The user's SDKMAN configuration, default Java and shared temporary
+files are not changed.
 Overlapping harness installs of the same version fail fast; do not run manual
 `sdk install` or `sdk uninstall` for those versions during preparation.
-SDKMAN owns download/checksum verification; the harness enables its checksum checks
-and verifies full-JDK executables and the Java major. Unlike Spark, SDKMAN-managed
-JDK trees are not hashed/repaired by the harness. Runtime preflight still verifies
-the actual Java runtime and records vendor/build/architecture.
+SDKMAN owns download/checksum verification; the harness enables its checksum
+checks and verifies full-JDK executables and the Java major. Unlike Spark,
+SDKMAN-managed JDK trees are not hashed/repaired by the harness. Runtime
+preflight still verifies the actual Java runtime and records
+vendor/build/architecture.
 Bootstrap records SDKMAN identifiers and Java homes in the cache manifest.
 Existing cached Azul JDKs and historical provenance are left untouched.
 No nonexistent combinations
 or externally assembled Hadoop runtimes are added.
 
-Matrix execution (`make e2e:all` or filtered `make e2e`) runs the configured apps
-for its selected distributions (all nine supplied examples by default).
+Matrix execution (`make e2e:all` or filtered `make e2e`) runs the configured
+apps for its selected distributions (all nine supplied examples by default).
 `Example2Job` runs before `Example4RDDJob`, whose input must come from the same
-configuration in that invocation. A producer with a nonzero process exit or timeout
-blocks its dependent app. A lineage-only failure still fails the producer's slot,
-but does not by itself block its consumer if the producer process succeeded.
+configuration in that invocation. A producer with a nonzero process exit or
+timeout blocks its dependent app. A lineage-only failure still fails the
+producer's slot, but does not by itself block its consumer if the producer
+process succeeded.
 Independent apps/configurations continue after failures. The configured watchdog
-defaults to 240 seconds per process. Ctrl-C terminates the current owned process group.
+defaults to 240 seconds per process. Ctrl-C terminates the current owned
+process group.
 There is no destructive reset, in-place retry or result overwrite.
 
-The underlying runner exits with `0` when selected slots passed core checks and artifact hashes
-are unchanged (warnings may remain); `1` means failed/blocked slots or changed
-artifacts; `2` means an invocation/configuration/reporting error. Interrupted runs
-retain their last saved accounting, including not-executed slots.
+The underlying runner exits with `0` when selected slots passed core checks
+and artifact hashes are unchanged (warnings may remain); `1` means
+failed/blocked slots or changed artifacts; `2` means an
+invocation/configuration/reporting error. Interrupted runs retain their last
+saved accounting, including not-executed slots.
 
 Before apps, the harness compiles/submits a tiny runtime probe and runs stock
 SparkPi without Spline. It verifies Spark patch, Scala binary, requested Java
@@ -193,19 +222,19 @@ the harness.
 
 | App | Description |
 |---|---|
-| Example1SuccessJob | Two CSV sources, filters, join, projection, append Parquet |
+| Example1SuccessJob | Two CSV sources: filter, join, project, append Parquet |
 | Example2Job | Cache, union, two persisted Parquet stages |
 | Example4RDDJob | Same-configuration Parquet/RDD/DataFrame boundary |
 | CodelessInitExampleJob | Application-configured listener and CSV/Parquet |
 | JavaExampleJob | Java API initialization, CSV overwrite |
 | UnionJob | In-memory unions/filters and Parquet |
-| JansBeerJob | Two CSV sources, join and per-capita expressions, append Parquet |
+| JansBeerJob | Two CSV sources: join, per-capita expressions, append Parquet |
 | OtherJob | Same-configuration Parquet projection |
 | MareksJob | Same-configuration Parquet/CSV join, filter and sort |
 
-File inputs are small made-up fixtures generated per invocation; in-memory examples
-use their own built-in data. Application
-result contents are not read or validated; these examples exercise Spline lineage.
+File inputs are small made-up fixtures generated per invocation; in-memory
+examples use their own built-in data. Application result contents are not read
+or validated; these examples exercise Spline lineage.
 `Example4RDDJob` consumes the same-configuration `Example2Job` output;
 `OtherJob` and `MareksJob` consume `JansBeerJob` output. Selecting a consumer
 also selects its producer.
@@ -233,16 +262,18 @@ byte-identical graphs.
 Spark jobs run serially with an allowlisted environment, isolated HOME,
 Spark/Hadoop configuration, JVM temp/warehouse/local directories, loopback
 driver networking, no UI and a 1 GiB driver heap. Apps hard-code `local[*]`, so
-the processor cap is applied to both launcher and driver JVMs; `--master local[2]`
-alone would not cap them. `TMPDIR` alone does not isolate Java temp files.
+the processor cap is applied to both launcher and driver JVMs;
+`--master local[2]` alone would not cap them. `TMPDIR` alone does not isolate
+Java temp files.
 
 Java 17 driver options include
-`--add-opens=java.base/sun.net.www.protocol.jar=ALL-UNNAMED`, needed by the tested
-bundle/reflection setup. This option is not passed to Java 8.
+`--add-opens=java.base/sun.net.www.protocol.jar=ALL-UNNAMED`, needed by the
+tested bundle/reflection setup. This option is not passed to Java 8.
 
 The example's JavaScript-based label template may be skipped on Java 17.
 This yields a warning: `tags`, `appName`, and `user` enrichment may be absent.
-It is a structural-lineage pass, **not** a semantic or complete metadata-feature pass.
+It is a structural-lineage pass, **not** a semantic or complete
+metadata-feature pass.
 The runner does not disable default lineage filters to avoid the warning.
 
 Only the supplied Spline bundle is added via `--jars`. Do not add another
@@ -251,8 +282,9 @@ bundle failure. Nonempty legacy `connectors` or `hadoop_classpath` configuration
 entries are rejected; regenerate the configuration with `e2e:init`.
 
 No user Spark/Hadoop configuration files, cloud credentials, external data or
-production services are needed. Do not put secrets in harness configuration or submit args:
-allowlisted settings and command arrays are deliberately saved as evidence.
+production services are needed. Do not put secrets in harness configuration or
+submit args: allowlisted settings and command arrays are deliberately saved
+as evidence.
 
 ## Evidence and reports
 
@@ -282,7 +314,12 @@ After initialization, locate the cache's Python environment from the repository
 root. This works on both macOS and Linux and respects `E2E_CACHE`:
 
 ```bash
-CACHE_PYTHON="$(python3 -c 'import sys; sys.path.insert(0, "dev/e2e"); from cache_paths import cache_path; print(cache_path() / "venv/bin/python")')"
+CACHE_PYTHON="$(python3 -c '
+import sys
+sys.path.insert(0, "dev/e2e")
+from cache_paths import cache_path
+print(cache_path() / "venv/bin/python")
+')"
 ```
 
 Combine previous runs without resubmitting Spark, substituting your actual
@@ -307,8 +344,9 @@ evidence-analysis guidance in [AGENTS.md](AGENTS.md).
 
 ### Select individual apps or override the watchdog
 
-After initialization, use `CACHE_PYTHON` from above and the configuration path printed
-by `make e2e:init`. The runner also accepts repeatable `--id` and `--app` selectors:
+After initialization, use `CACHE_PYTHON` from above and the configuration path
+printed by `make e2e:init`. The runner also accepts repeatable `--id` and
+`--app` selectors:
 
 ```bash
 "$CACHE_PYTHON" dev/e2e/run.py run \
@@ -336,8 +374,9 @@ needed. It does not require `e2e:init`, built JARs or a JDK, and does not
 download Spark distributions or submit jobs. It respects `E2E_CACHE` and fails
 the Make target if any test fails.
 
-These are focused provisioning/settings/runner/parser/report regression tests, not
-substitutes for actual Spark submissions. The full matrix is intentionally not an automatic
-unit-test/CI dependency because it requires multiple large distributions and
-different JDKs. Another Python 3.11-3.13 environment on macOS or Linux with
-`requirements.txt` installed can also run these tests without provisioning Spark.
+These are focused provisioning/settings/runner/parser/report regression tests,
+not substitutes for actual Spark submissions. The full matrix is intentionally
+not an automatic unit-test/CI dependency because it requires multiple large
+distributions and different JDKs. Another Python 3.11-3.13 environment on macOS
+or Linux with `requirements.txt` installed can also run these tests without
+provisioning Spark.

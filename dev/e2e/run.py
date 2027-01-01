@@ -35,6 +35,8 @@ from workloads import APPS, PREREQUISITES, create_fixtures
 
 HERE = Path(__file__).resolve().parent
 BUNDLE_NAME = re.compile(r"spark-(\d+\.\d+)-spline-agent-bundle_(\d+\.\d+)-(.+)\.jar")
+RESULTS_FILENAME = "results.json"
+RUNTIME_PROBE_CLASS = "za.co.absa.spline.e2e.RuntimeProbe"
 
 
 def save(path: Path, value: object) -> None:
@@ -67,29 +69,31 @@ class Configuration:
         return [self.bundle, self.examples]
 
 
+def parse_configuration(entry: dict, directory: Path) -> Configuration:
+    paths = {
+        key: (directory / Path(entry[key]).expanduser()).resolve()
+        for key in ("spark_home", "java_home", "bundle", "examples")
+    }
+    name = BUNDLE_NAME.fullmatch(paths["bundle"].name)
+    if not name or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]*", entry["id"]):
+        raise ValueError("Invalid bundle name or configuration ID")
+    if not re.fullmatch(r"\d+\.\d+\.\d+", entry["spark_version"]) or entry["spark_version"].rsplit(".", 1)[0] != name[1]:
+        raise ValueError(f"{entry['id']}: Spark patch does not match bundle minor")
+    if paths["examples"].name != f"examples_{name[2]}-{name[3]}.jar":
+        raise ValueError(f"{entry['id']}: examples Scala/agent version does not match bundle")
+    if entry["java_major"] not in (8, 11, 17):
+        raise ValueError("Choose a supported Java LTS major (8, 11, or 17)")
+    if any(entry.get("connectors", {}).values()) or entry.get("hadoop_classpath"):
+        raise ValueError("Extra connector/Hadoop classpaths are no longer supported; regenerate configuration")
+    return Configuration(
+        id=entry["id"], spark_version=entry["spark_version"], java_major=entry["java_major"],
+        **paths,
+    )
+
+
 def load_configurations(path: Path) -> list[Configuration]:
     content = json.loads(path.read_text(encoding="utf-8"))
-    configurations: list[Configuration] = []
-    for entry in content["configurations"]:
-        paths = {
-            key: (path.parent / Path(entry[key]).expanduser()).resolve()
-            for key in ("spark_home", "java_home", "bundle", "examples")
-        }
-        name = BUNDLE_NAME.fullmatch(paths["bundle"].name)
-        if not name or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]*", entry["id"]):
-            raise ValueError("Invalid bundle name or configuration ID")
-        if not re.fullmatch(r"\d+\.\d+\.\d+", entry["spark_version"]) or entry["spark_version"].rsplit(".", 1)[0] != name[1]:
-            raise ValueError(f"{entry['id']}: Spark patch does not match bundle minor")
-        if paths["examples"].name != f"examples_{name[2]}-{name[3]}.jar":
-            raise ValueError(f"{entry['id']}: examples Scala/agent version does not match bundle")
-        if entry["java_major"] not in (8, 11, 17):
-            raise ValueError("Choose a supported Java LTS major (8, 11, or 17)")
-        if any(entry.get("connectors", {}).values()) or entry.get("hadoop_classpath"):
-            raise ValueError("Extra connector/Hadoop classpaths are no longer supported; regenerate configuration")
-        configurations.append(Configuration(
-            id=entry["id"], spark_version=entry["spark_version"], java_major=entry["java_major"],
-            **paths,
-        ))
+    configurations = [parse_configuration(entry, path.parent) for entry in content["configurations"]]
     if not configurations or len({config.id for config in configurations}) != len(configurations):
         raise ValueError("Provide at least one configuration with unique IDs")
     return configurations
@@ -168,10 +172,7 @@ def spark_command(config: Configuration, work: Path) -> list[str]:
     return command
 
 
-def preflight(config: Configuration, root: Path, timeout: int) -> dict:
-    directory = root / "preflight"
-    work = directory / "work"
-    work.mkdir(parents=True)
+def validate_preflight_artifacts(config: Configuration) -> None:
     for executable in ("java", "javac", "jar"):
         if not (config.java_home / "bin" / executable).is_file():
             raise ValueError(f"JDK executable missing: {executable}")
@@ -181,11 +182,19 @@ def preflight(config: Configuration, root: Path, timeout: int) -> dict:
         expected = {class_name.replace(".", "/") + ".class" for class_name in APPS.values()}
         if not expected.issubset(archive.namelist()):
             raise ValueError("Examples JAR is missing selected main classes")
+
+
+def probe_runtime(config: Configuration, directory: Path, work: Path, timeout: int) -> dict[str, str]:
+    classes = work / "classes"
+    classes.mkdir()
     classpath = str(config.spark_home / "jars/*")
     commands = [
-        ("compile", [str(config.java_home / "bin/javac"), "-cp", classpath, "-d", str(work), str(HERE / "RuntimeProbe.java")]),
-        ("package", [str(config.java_home / "bin/jar"), "cf", str(work / "probe.jar"), "-C", str(work), "RuntimeProbe.class"]),
-        ("probe", spark_command(config, work) + ["--class", "RuntimeProbe", str(work / "probe.jar")]),
+        ("compile", [str(config.java_home / "bin/javac"), "-cp", classpath, "-d", str(classes), str(HERE / "RuntimeProbe.java")]),
+        ("package", [
+            str(config.java_home / "bin/jar"), "cf", str(work / "probe.jar"),
+            "-C", str(classes), RUNTIME_PROBE_CLASS.replace(".", "/") + ".class",
+        ]),
+        ("probe", spark_command(config, work) + ["--class", RUNTIME_PROBE_CLASS, str(work / "probe.jar")]),
     ]
     for name, command in commands:
         print(f"[{config.id}] preflight {name}", flush=True)
@@ -193,7 +202,7 @@ def preflight(config: Configuration, root: Path, timeout: int) -> dict:
         if result["exit_code"] != 0 or result["timed_out"]:
             raise ValueError(f"Runtime preflight {name} failed; see {directory / name}")
     keys = {"SPARK", "SCALA", "HADOOP", "JAVA_VENDOR", "JAVA_RUNTIME", "JAVA_SPEC", "ARCH", "PROCESSORS"}
-    values = {}
+    values: dict[str, str] = {}
     for line in (directory / "probe/stdout.log").read_text(encoding="utf-8").splitlines():
         key, separator, value = line.partition("=")
         if separator and key in keys:
@@ -205,6 +214,15 @@ def preflight(config: Configuration, root: Path, timeout: int) -> dict:
         or values["JAVA_SPEC"] != java_spec or values["PROCESSORS"] != "2"
     ):
         raise ValueError("Probed runtime does not match requested Spark/Scala/Java/processor cap")
+    return values
+
+
+def preflight(config: Configuration, root: Path, timeout: int) -> dict:
+    directory = root / "preflight"
+    work = directory / "work"
+    work.mkdir(parents=True)
+    validate_preflight_artifacts(config)
+    values = probe_runtime(config, directory, work, timeout)
     examples = list((config.spark_home / "examples/jars").glob(f"spark-examples_{config.scala_binary()}-{config.spark_version}.jar"))
     if len(examples) != 1:
         raise ValueError("Stock Spark examples JAR missing or ambiguous")
@@ -279,7 +297,7 @@ def run_suite(configurations: list[Configuration], output: Path, apps: list[str]
             "slots": [{"app": app, "verdict": "BLOCKED", "reason": "Not executed"} for app in apps],
         } for config in configurations],
     }
-    save(output / "results.json", results)
+    save(output / RESULTS_FILENAME, results)
     fixtures = output / "fixtures"
     create_fixtures(fixtures)
     save(output / "fixtures.json", {
@@ -313,10 +331,10 @@ def run_suite(configurations: list[Configuration], output: Path, apps: list[str]
                     result = {"app": app, "verdict": "FAIL", "application_status": "FAIL", "reason": str(error)}
             save(root / "runs" / app / "result.json", result)
             record["slots"][index] = result
-            save(output / "results.json", results)
+            save(output / RESULTS_FILENAME, results)
             print(f"[{config.id}] {app}: {result['verdict']}", flush=True)
         record["artifacts_unchanged"] = all(Path(path).is_file() and sha256(Path(path)) == digest for path, digest in artifacts.items())
-        save(output / "results.json", results)
+        save(output / RESULTS_FILENAME, results)
     return results
 
 

@@ -45,6 +45,7 @@ printf '\\nSPLINE_JAVA_HOME=%s\\n' "${home##*$'\\n'}"
 
 class Sdkman:
     def __init__(self) -> None:
+        """Locate the caller's existing SDKMAN installation."""
         self.root = Path(os.environ.get("SDKMAN_DIR", str(Path.home() / ".sdkman"))).expanduser().resolve()
         self.init = self.root / "bin/sdkman-init.sh"
         if not self.init.is_file():

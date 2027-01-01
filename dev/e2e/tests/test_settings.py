@@ -80,6 +80,24 @@ class SettingsTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Invalid TOML"):
             load_settings(self.path)
 
+    def test_missing_and_non_table_sections_keep_validation_errors(self) -> None:
+        for name in ("java_versions", "apps", "prerequisites", "timeouts", "provisioning"):
+            for replacement in ("[unused]", f"[[{name}]]"):
+                with self.subTest(section=name, replacement=replacement):
+                    self.path.write_text(CONFIG.replace(f"[{name}]", replacement), encoding="utf-8")
+                    with self.assertRaises(ValueError) as raised:
+                        load_settings(self.path)
+                    self.assertEqual(str(raised.exception), f"{name} must be a TOML table in {self.path}")
+
+    def test_job_names_remain_ascii_identifiers(self) -> None:
+        self.path.write_text(CONFIG.replace("ProducerJob", "Producer_Job9"), encoding="utf-8")
+        self.assertIn("Producer_Job9", load_settings(self.path).apps)
+        for name in ("ProducerJób", "ProducerJob١"):
+            with self.subTest(name=name):
+                self.path.write_text(CONFIG.replace("ProducerJob = ", f'"{name}" = '), encoding="utf-8")
+                with self.assertRaisesRegex(ValueError, "apps must map job names"):
+                    load_settings(self.path)
+
     def test_invalid_jdk_versions_and_job_classes_are_rejected(self) -> None:
         cases = (
             (CONFIG.replace('8 = "8.0.1-dummy"\n', ""), "java_versions"),
@@ -109,7 +127,7 @@ class SettingsTests(unittest.TestCase):
                     load_settings(self.path)
 
     def test_timeouts_must_be_present_positive_integers(self) -> None:
-        for value in ("0", "-1", "true", "1.5", '"17"'):
+        for value in ("0", "-1", "true", "false", "1.5", '"17"'):
             with self.subTest(value=value):
                 self.path.write_text(CONFIG.replace("job = 17", f"job = {value}"), encoding="utf-8")
                 with self.assertRaisesRegex(ValueError, "timeouts.job must be a positive integer"):
@@ -119,11 +137,14 @@ class SettingsTests(unittest.TestCase):
             load_settings(self.path)
 
     def test_spark_worker_count_must_be_positive_integer(self) -> None:
-        for value in ("0", "-1", "true", "1.5", '"3"'):
+        for value in ("0", "-1", "true", "false", "1.5", '"3"'):
             with self.subTest(value=value):
                 self.path.write_text(CONFIG.replace("spark_workers = 3", f"spark_workers = {value}"), encoding="utf-8")
                 with self.assertRaisesRegex(ValueError, "provisioning.spark_workers must be a positive integer"):
                     load_settings(self.path)
+        self.path.write_text(CONFIG.replace("spark_workers = 3\n", ""), encoding="utf-8")
+        with self.assertRaisesRegex(ValueError, "provisioning.spark_workers must be a positive integer"):
+            load_settings(self.path)
 
     def test_runner_uses_configured_timeout_and_selects_all_required_producers(self) -> None:
         settings = load_settings(self.path)

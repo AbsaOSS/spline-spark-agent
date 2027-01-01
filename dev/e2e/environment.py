@@ -22,14 +22,14 @@ import subprocess
 import sys
 import tarfile
 import tempfile
-import urllib.request
 from pathlib import Path
 
 from cache_paths import cache_path
+from public_network import open_public
 
 
 def read_url(url: str) -> bytes:
-    with urllib.request.urlopen(url, timeout=120) as response:
+    with open_public(url, timeout=120) as response:
         return response.read()
 
 
@@ -53,43 +53,7 @@ def python_command(cache: Path) -> str:
             )
             if result.stdout.strip() in ("3.11", "3.12", "3.13"):
                 return executable
-    uv = shutil.which("uv")
-    if not uv:
-        machine = {"arm64": "aarch64", "aarch64": "aarch64", "x86_64": "x86_64"}.get(platform.machine())
-        system = {"Darwin": "apple-darwin", "Linux": "unknown-linux-gnu"}.get(platform.system())
-        if not machine or not system:
-            raise ValueError("Automatic Python provisioning supports macOS/Linux on arm64/x86_64")
-        name = f"uv-{machine}-{system}"
-        tool = cache / "tools" / name
-        uv_path = tool / name / "uv"
-        if not uv_path.is_file():
-            release = json.loads(read_url("https://api.github.com/repos/astral-sh/uv/releases/latest"))
-            assets = {asset["name"]: asset["browser_download_url"] for asset in release["assets"]}
-            archive_name = name + ".tar.gz"
-            checksum = read_url(assets[archive_name + ".sha256"]).decode().split()[0]
-            if not re.fullmatch(r"[a-fA-F0-9]{64}", checksum):
-                raise ValueError("Invalid uv checksum")
-            data = read_url(assets[archive_name])
-            if hashlib.sha256(data).hexdigest() != checksum.lower():
-                raise ValueError("uv archive checksum mismatch")
-            tool.parent.mkdir(parents=True, exist_ok=True)
-            with tempfile.TemporaryDirectory(dir=tool.parent) as temporary:
-                root = Path(temporary)
-                archive = root / "uv.tar.gz"
-                archive.write_bytes(data)
-                extracted = root / "unpacked"
-                extracted.mkdir()
-                with tarfile.open(archive) as source:
-                    for member in source.getmembers():
-                        target = (extracted / member.name).resolve()
-                        if not target.is_relative_to(extracted.resolve()) or not (member.isfile() or member.isdir()):
-                            raise ValueError("Unsafe uv archive member")
-                    source.extractall(extracted)
-                extracted.rename(tool)
-                (tool / "provenance.json").write_text(json.dumps({
-                    "url": assets[archive_name], "sha256": checksum,
-                }) + "\n", encoding="utf-8")
-        uv = str(uv_path)
+    uv = shutil.which("uv") or _download_uv(cache)
     environment = tool_environment(cache)
     subprocess.run([uv, "python", "install", "3.13"], env=environment, check=True)
     result = subprocess.run(
@@ -97,6 +61,49 @@ def python_command(cache: Path) -> str:
         env=environment, check=True, capture_output=True, text=True,
     )
     return result.stdout.strip()
+
+
+def _download_uv(cache: Path) -> str:
+    machine = {"arm64": "aarch64", "aarch64": "aarch64", "x86_64": "x86_64"}.get(platform.machine())
+    system = {"Darwin": "apple-darwin", "Linux": "unknown-linux-gnu"}.get(platform.system())
+    if not machine or not system:
+        raise ValueError("Automatic Python provisioning supports macOS/Linux on arm64/x86_64")
+    name = f"uv-{machine}-{system}"
+    tool = cache / "tools" / name
+    uv_path = tool / name / "uv"
+    if uv_path.is_file():
+        return str(uv_path)
+    release = json.loads(read_url("https://api.github.com/repos/astral-sh/uv/releases/latest"))
+    assets = {asset["name"]: asset["browser_download_url"] for asset in release["assets"]}
+    archive_name = name + ".tar.gz"
+    checksum = read_url(assets[archive_name + ".sha256"]).decode().split()[0]
+    if not re.fullmatch(r"[a-fA-F0-9]{64}", checksum):
+        raise ValueError("Invalid uv checksum")
+    data = read_url(assets[archive_name])
+    if hashlib.sha256(data).hexdigest() != checksum.lower():
+        raise ValueError("uv archive checksum mismatch")
+    _unpack_uv(data, tool)
+    (tool / "provenance.json").write_text(json.dumps({
+        "url": assets[archive_name], "sha256": checksum,
+    }) + "\n", encoding="utf-8")
+    return str(uv_path)
+
+
+def _unpack_uv(data: bytes, tool: Path) -> None:
+    tool.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=tool.parent) as temporary:
+        root = Path(temporary)
+        archive = root / "uv.tar.gz"
+        archive.write_bytes(data)
+        extracted = root / "unpacked"
+        extracted.mkdir()
+        with tarfile.open(archive) as source:
+            for member in source.getmembers():
+                target = (extracted / member.name).resolve()
+                if not target.is_relative_to(extracted.resolve()) or not (member.isfile() or member.isdir()):
+                    raise ValueError("Unsafe uv archive member")
+            source.extractall(extracted)
+        extracted.rename(tool)
 
 
 def main() -> int:

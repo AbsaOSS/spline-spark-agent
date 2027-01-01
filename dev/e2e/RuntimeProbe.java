@@ -14,6 +14,8 @@
  * limitations under the License.
  */
 
+package za.co.absa.spline.e2e;
+
 public class RuntimeProbe {
     public static void main(String[] args) {
         System.out.println("SPARK=" + org.apache.spark.package$.MODULE$.SPARK_VERSION());

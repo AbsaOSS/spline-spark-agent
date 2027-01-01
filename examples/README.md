@@ -1,9 +1,12 @@
+# Spline examples
+
 ## Automated real-Spark smoke tests
 
-For server-free automated testing of the supplied compiled Scala/Java examples with
-Spline bundles, use the [E2E harness](../dev/e2e/README.md) from the repository root.
-It checks lineage structure and successful plan/event correlation, not application
-output values. The manual examples below use a Spline Producer instance.
+For server-free automated testing of the supplied compiled Scala/Java examples
+with Spline bundles, use the [E2E harness](../dev/e2e/README.md) from the
+repository root. It checks lineage structure and successful plan/event
+correlation, not application output values. The manual examples below use a
+Spline Producer instance.
 
 ## Run Spline examples
 

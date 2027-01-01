@@ -60,31 +60,7 @@ def summarize(entities: list[dict], errors: list[str]) -> dict:
     summaries: list[dict] = []
     for plan in plans:
         try:
-            operations = plan["operations"]
-            reads = operations.get("reads", [])
-            other = operations.get("other", [])
-            write = operations["write"]
-            all_operations = reads + other + [write]
-            operation_ids = [operation["id"] for operation in all_operations]
-            if not write.get("outputSource"):
-                anomalies.append("Missing write destination")
-            if any(not value for value in operation_ids) or len(set(operation_ids)) != len(operation_ids):
-                anomalies.append("Missing or duplicate operation IDs")
-            if any(child not in operation_ids for operation in all_operations for child in operation.get("childIds", [])):
-                anomalies.append("Dangling immediate operation reference")
-            if any(not read.get("inputSources") or not all(read["inputSources"]) for read in reads):
-                anomalies.append("Empty read source")
-            if not any(event.get("planId") == plan.get("id") for event in matched):
-                anomalies.append("Plan lacks a successful correlated event")
-            summaries.append({
-                "id": plan.get("id"), "reads": reads, "write": write,
-                "operation_names": [operation.get("name", "") for operation in all_operations],
-                "counts": {
-                    "reads": len(reads), "other": len(other), "writes": 1,
-                    "attributes": len(plan.get("attributes", [])),
-                    "expressions": sum(len(value) for value in plan.get("expressions", {}).values()),
-                },
-            })
+            summaries.append(_summarize_plan(plan, matched, anomalies))
         except (KeyError, TypeError, AttributeError) as error:
             anomalies.append(f"Malformed execution plan: {type(error).__name__}")
     return {
@@ -117,3 +93,35 @@ def validate_capture(metrics: dict, log: str) -> tuple[list[str], list[str]]:
     if "Template evaluation failed" in log:
         warnings.append("Example label template skipped; tags/appName/user enrichment may be absent (JavaScript engine unavailable).")
     return sorted(set(failures)), warnings
+
+
+def _summarize_plan(plan: dict, matched: list[dict], anomalies: list[str]) -> dict:
+    operations = plan["operations"]
+    reads = operations.get("reads", [])
+    other = operations.get("other", [])
+    write = operations["write"]
+    all_operations = reads + other + [write]
+    _validate_operations(reads, write, all_operations, anomalies)
+    if not any(event.get("planId") == plan.get("id") for event in matched):
+        anomalies.append("Plan lacks a successful correlated event")
+    return {
+        "id": plan.get("id"), "reads": reads, "write": write,
+        "operation_names": [operation.get("name", "") for operation in all_operations],
+        "counts": {
+            "reads": len(reads), "other": len(other), "writes": 1,
+            "attributes": len(plan.get("attributes", [])),
+            "expressions": sum(len(value) for value in plan.get("expressions", {}).values()),
+        },
+    }
+
+
+def _validate_operations(reads: list[dict], write: dict, operations: list[dict], anomalies: list[str]) -> None:
+    operation_ids = [operation["id"] for operation in operations]
+    if not write.get("outputSource"):
+        anomalies.append("Missing write destination")
+    if any(not value for value in operation_ids) or len(set(operation_ids)) != len(operation_ids):
+        anomalies.append("Missing or duplicate operation IDs")
+    if any(child not in operation_ids for operation in operations for child in operation.get("childIds", [])):
+        anomalies.append("Dangling immediate operation reference")
+    if any(not read.get("inputSources") or not all(read["inputSources"]) for read in reads):
+        anomalies.append("Empty read source")

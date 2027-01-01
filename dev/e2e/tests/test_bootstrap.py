@@ -97,6 +97,18 @@ class BootstrapTests(unittest.TestCase):
             with self.subTest(text=text), self.assertRaisesRegex(ValueError, "Expected exactly one sha512 checksum"):
                 checksum(text, "sha512")
 
+    def test_checksum_rejects_long_malformed_payloads(self) -> None:
+        for text in (
+            "dummy.tgz:" + " " * 100_000 + "!",
+            "dummy.tgz:" + "a " * 50_000 + "!",
+            "a" * 100_000,
+            "dummy" * 20_000 + ":\nnot-a-checksum",
+        ):
+            with self.subTest(length=len(text)), self.assertRaisesRegex(
+                ValueError, "Expected exactly one sha512 checksum",
+            ):
+                checksum(text, "sha512")
+
     def test_archive_with_wrapped_checksum_is_verified_during_preparation(self) -> None:
         row = self.rows[0]
         expected = hashlib.sha512(self.network[row["url"]]).hexdigest()
@@ -122,7 +134,7 @@ class BootstrapTests(unittest.TestCase):
         self.add_jdk(17)
         self.add_jdk(8)
         self.add_jdk(11)
-        self.enterContext(patch("bootstrap.urllib.request.urlopen", side_effect=self.urlopen))
+        self.enterContext(patch("bootstrap.open_public", side_effect=self.urlopen))
         self.discovery = self.enterContext(patch("bootstrap.discover", side_effect=lambda dist: {"distributions": self.rows}))
         self.java_preparation = self.enterContext(patch(
             "bootstrap.prepare_java", side_effect=lambda majors: {major: self.java_homes[major] for major in majors},
@@ -186,7 +198,7 @@ class BootstrapTests(unittest.TestCase):
         self.assertFalse((self.cache / "maven").exists())
         self.java_preparation.assert_called_once_with({17})
         self.assertEqual(manifest["runtimes"]["sdkman-java-17"]["home"], str(config.java_home))
-        with patch("bootstrap.urllib.request.urlopen", side_effect=AssertionError("Runtime reuse must not access the network")):
+        with patch("bootstrap.open_public", side_effect=AssertionError("Runtime reuse must not access the network")):
             self.assertEqual(prepare(self.dist, self.cache, "3.5", "2.13"), path)
         self.assertEqual(self.discovery.call_count, 1)
 
@@ -197,7 +209,7 @@ class BootstrapTests(unittest.TestCase):
         self.assertEqual(config.java_major, 11)
         launcher = config.spark_home / "bin/spark-submit"
         launcher.write_bytes(b"corrupted")
-        with patch("bootstrap.urllib.request.urlopen", side_effect=AssertionError("Verified archive must be reused")):
+        with patch("bootstrap.open_public", side_effect=AssertionError("Verified archive must be reused")):
             prepare(self.dist, self.cache, "3.2", "2.12")
         self.assertEqual(launcher.read_bytes(), b"synthetic Spark launcher")
 
@@ -322,7 +334,7 @@ class BootstrapTests(unittest.TestCase):
                     raise OSError("Synthetic interrupted connection")
                 return super().read1(3)
 
-        with patch("bootstrap.urllib.request.urlopen", return_value=InterruptedDownload(content)):
+        with patch("bootstrap.open_public", return_value=InterruptedDownload(content)):
             with self.assertRaisesRegex(OSError, "interrupted connection"):
                 store.download(url, expected, url + ".sha512", report_progress)
         self.assertEqual(list(self.cache.rglob("*.partial")), [])

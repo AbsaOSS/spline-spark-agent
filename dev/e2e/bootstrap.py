@@ -28,23 +28,28 @@ import tarfile
 import threading
 import time
 from collections.abc import Callable
-import urllib.parse
-import urllib.request
 from pathlib import Path, PurePosixPath
-
-from rich.console import Console
-from rich.markup import escape
-from rich.progress import BarColumn, Progress, SpinnerColumn, TextColumn, TimeRemainingColumn
 
 from cache_paths import cache_path
 from discover import BUNDLE_NAME, discover, ready_binary
+from public_network import open_public, validate_public_url
+from rich.console import Console
+from rich.markup import escape
+from rich.progress import (
+    BarColumn,
+    Progress,
+    SpinnerColumn,
+    TaskID,
+    TextColumn,
+    TimeRemainingColumn,
+)
 from sdkman import JAVA_VERSIONS, prepare_java
 from settings import SETTINGS
-
 
 HERE = Path(__file__).resolve().parent
 NETWORK_TIMEOUT = SETTINGS.network_timeout
 DOWNLOAD_TIMEOUT = SETTINGS.download_timeout
+PARTIAL_SUFFIX = ".partial"
 
 
 def digest_file(path: Path, algorithm: str) -> str:
@@ -61,25 +66,24 @@ def java_major_for_spark(version: str) -> int:
 
 def atomic_json(path: Path, value: object) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
-    partial = path.with_name(path.name + ".partial")
+    partial = path.with_name(path.name + PARTIAL_SUFFIX)
     partial.write_text(json.dumps(value, indent=2, sort_keys=True) + "\n", encoding="utf-8")
     partial.replace(path)
 
 
 def read_public(url: str) -> bytes:
-    if urllib.parse.urlsplit(url).scheme != "https":
-        raise ValueError("Bootstrap downloads require HTTPS")
-    with urllib.request.urlopen(url, timeout=NETWORK_TIMEOUT) as response:
+    with open_public(url, timeout=NETWORK_TIMEOUT) as response:
         return response.read(4 * 1024 * 1024)
 
 
 def checksum(text: str, algorithm: str) -> str:
     length = hashlib.new(algorithm).digest_size * 2
-    labeled = re.fullmatch(r"[^\r\n:]+:\s*([a-fA-F0-9\s]+)", text.strip())
-    if labeled:
-        text = "".join(labeled.group(1).split())
-    elif ":" in text:
-        raise ValueError(f"Expected exactly one {algorithm} checksum")
+    label, separator, value = text.strip().partition(":")
+    if separator:
+        text = "".join(value.split())
+        if not label or "\r" in label or "\n" in label or not re.fullmatch(rf"[a-fA-F0-9]{{{length}}}", text):
+            raise ValueError(f"Expected exactly one {algorithm} checksum")
+        return text.lower()
     matches = re.findall(rf"(?<![a-fA-F0-9])[a-fA-F0-9]{{{length}}}(?![a-fA-F0-9])", text)
     if len(matches) != 1:
         raise ValueError(f"Expected exactly one {algorithm} checksum")
@@ -91,58 +95,11 @@ def extract_archive(archive: Path, destination: Path) -> Path:
     destination.mkdir(parents=True, exist_ok=False)
     try:
         with tarfile.open(archive, "r:*") as source:
-            members = source.getmembers()
-            names: dict[PurePosixPath, tarfile.TarInfo] = {}
-            for member in members:
-                name = PurePosixPath(member.name)
-                if name == PurePosixPath(".") and member.isdir():
-                    continue
-                if name.is_absolute() or ".." in name.parts or not name.parts:
-                    raise ValueError("Unsafe archive member path")
-                if name in names and names[name].isdir() and member.isdir():
-                    continue
-                if name in names or not (member.isfile() or member.isdir() or member.issym() or member.islnk()):
-                    raise ValueError("Unsupported or duplicate archive member")
-                names[name] = member
-            roots = {name.parts[0] for name in names}
-            if len(roots) != 1:
-                raise ValueError("Runtime archive must contain exactly one root")
-            root_name = PurePosixPath(next(iter(roots)))
-            if root_name in names and not names[root_name].isdir():
-                raise ValueError("Runtime archive root must be a directory")
-            root = destination / str(root_name)
-            for name in names:
-                if any(parent in names and not names[parent].isdir() for parent in name.parents if parent.parts):
-                    raise ValueError("Archive member has a non-directory parent")
-            for name, member in names.items():
-                target = destination / str(name)
-                if member.isdir():
-                    target.mkdir(parents=True, exist_ok=True)
-                elif member.isfile():
-                    target.parent.mkdir(parents=True, exist_ok=True)
-                    with source.extractfile(member) as stream, target.open("wb") as output:
-                        shutil.copyfileobj(stream, output)
-                    target.chmod(member.mode & 0o777)
-            for name, member in names.items():
-                if not member.islnk():
-                    continue
-                target = destination / str(name)
-                link = destination / member.linkname
-                if PurePosixPath(member.linkname).is_absolute() or not link.resolve().is_relative_to(root.resolve()) or not link.is_file():
-                    raise ValueError("Unsafe archive hard link")
-                target.parent.mkdir(parents=True, exist_ok=True)
-                os.link(link, target)
-            for name, member in names.items():
-                if not member.issym():
-                    continue
-                target = destination / str(name)
-                if PurePosixPath(member.linkname).is_absolute():
-                    raise ValueError("Unsafe absolute archive symlink")
-                target.parent.mkdir(parents=True, exist_ok=True)
-                target.symlink_to(member.linkname)
-            for name in names:
-                if not (destination / str(name)).resolve().is_relative_to(root.resolve()):
-                    raise ValueError("Archive link escapes its root")
+            names = _archive_members(source)
+            root = _archive_root(names, destination)
+            _extract_files(source, names, destination)
+            _extract_hard_links(names, destination, root)
+            _extract_symlinks(names, destination, root)
             return root
     except BaseException:
         shutil.rmtree(destination)
@@ -166,6 +123,7 @@ def tree_inventory(root: Path) -> dict:
 
 class Cache:
     def __init__(self, root: Path) -> None:
+        """Load runtime provenance and initialize per-artifact cache locks."""
         self.root = root
         self.path = root / "manifest.json"
         self.manifest = json.loads(self.path.read_text(encoding="utf-8")) if self.path.is_file() else {}
@@ -181,15 +139,6 @@ class Cache:
     def save(self) -> None:
         with self._manifest_lock:
             atomic_json(self.path, self.manifest)
-
-    def _key_lock(
-        self,
-        key: str,
-        locks: dict[str, threading.Lock],
-        guard: threading.Lock,
-    ) -> threading.Lock:
-        with guard:
-            return locks.setdefault(key, threading.Lock())
 
     def inventory(self, dist: Path) -> list[dict]:
         bundles = sorted(str(path.resolve()) for path in dist.glob("*.jar") if BUNDLE_NAME.fullmatch(path.name))
@@ -227,21 +176,19 @@ class Cache:
     ) -> Path:
         algorithm = "sha512"
         expected = checksum(expected, algorithm)
-        parsed = urllib.parse.urlsplit(url)
-        if parsed.scheme != "https":
-            raise ValueError("Bootstrap downloads require HTTPS")
+        parsed = validate_public_url(url)
         filename = Path(parsed.path).name
         path = self.root / "downloads" / hashlib.sha256(url.encode()).hexdigest()[:16] / filename
         with self._key_lock(url, self._download_locks, self._download_locks_guard):
             path.parent.mkdir(parents=True, exist_ok=True)
-            partial = path.with_name(path.name + ".partial")
+            partial = path.with_name(path.name + PARTIAL_SUFFIX)
             partial.unlink(missing_ok=True)
             if not path.is_file() or digest_file(path, algorithm) != expected:
                 path.unlink(missing_ok=True)
                 try:
                     started = time.monotonic()
                     downloaded = 0
-                    with urllib.request.urlopen(url, timeout=NETWORK_TIMEOUT) as response, partial.open("wb") as output:
+                    with open_public(url, timeout=NETWORK_TIMEOUT) as response, partial.open("wb") as output:
                         raw_total = getattr(response, "headers", {}).get("Content-Length")
                         total = int(raw_total) if raw_total and raw_total.isdigit() else None
                         digest = hashlib.new(algorithm)
@@ -280,7 +227,7 @@ class Cache:
                     return root
             if parent.exists():
                 shutil.rmtree(parent)
-            partial = parent.with_name(parent.name + ".partial")
+            partial = parent.with_name(parent.name + PARTIAL_SUFFIX)
             if partial.exists():
                 shutil.rmtree(partial)
             parent.parent.mkdir(parents=True, exist_ok=True)
@@ -292,6 +239,16 @@ class Cache:
                 self.manifest["trees"][identity] = {"root": name, "archive_sha256": identity, "files": inventory}
                 self.save()
             return parent / name
+
+    def _key_lock(
+        self,
+        key: str,
+        locks: dict[str, threading.Lock],
+        guard: threading.Lock,
+    ) -> threading.Lock:
+        with guard:
+            return locks.setdefault(key, threading.Lock())
+
 
 @contextlib.contextmanager
 def locked_cache(root: Path):
@@ -324,92 +281,36 @@ def prepare(dist: Path, cache: Path, spark_selector: str, scala_selector: str) -
                 "manager": "SDKMAN", "identifier": JAVA_VERSIONS[major], "home": str(home),
             }
         store.save()
-        interactive = sys.stderr.isatty()
-        console = Console(stderr=True)
-        progress = Progress(
+        configurations = _SparkPreparation(store, java_homes).prepare(rows)
+        return _save_configurations(store, configurations)
+
+
+class _SparkPreparation:
+    def __init__(self, store: Cache, java_homes: dict[int, Path]) -> None:
+        """Bind Spark workers and progress reporting to one locked cache."""
+        self._store = store
+        self._java_homes = java_homes
+        self._interactive = sys.stderr.isatty()
+        self._progress = Progress(
             SpinnerColumn(),
             TextColumn("{task.description}"),
             BarColumn(bar_width=None),
             TextColumn("{task.percentage:>3.0f}%"),
             TimeRemainingColumn(),
-            console=console,
-            disable=not interactive,
+            console=Console(stderr=True),
+            disable=not self._interactive,
             refresh_per_second=8,
         )
-        tasks = []
-        for row in rows:
-            label = escape(f"Spark {row['spark_version']} / Scala {row['scala_binary']}")
-            tasks.append((label, progress.add_task(f"{label} · queued", total=100)))
 
-        def prepare_distribution(index: int, row: dict) -> dict:
-            version, scala = row["spark_version"], row["scala_binary"]
-            java_major = java_major_for_spark(version)
-            label, task = tasks[index]
-            try:
-                if not interactive:
-                    print(f"Preparing Spark {version} / Scala {scala}: {row['archive']}", flush=True)
-                progress.update(task, description=f"{label} · checking checksum")
-                with store._manifest_lock:
-                    record = store.manifest["downloads"].get(row["url"])
-                expected = record["digest"] if record else checksum(
-                    read_public(row["checksum_url"]).decode(), "sha512",
-                )
-                progress.update(task, completed=5, description=f"{label} · downloading")
-                last_report = time.monotonic()
-
-                def report_progress(downloaded: int, total: int | None) -> None:
-                    nonlocal last_report
-                    completed = 5 + 70 * downloaded / total if total else 5
-                    size = downloaded // (1024 * 1024)
-                    suffix = f" / {total // (1024 * 1024)} MiB" if total else ""
-                    if not interactive and time.monotonic() - last_report >= 30:
-                        print(f"  {row['archive']}: {size} MiB downloaded{suffix}", flush=True)
-                        last_report = time.monotonic()
-                    progress.update(
-                        task,
-                        completed=min(completed, 75),
-                        description=f"{label} · downloading {size} MiB{suffix}",
-                    )
-
-                archive = store.download(row["url"], expected, row["checksum_url"], report_progress)
-                progress.update(task, completed=75, description=f"{label} · extracting")
-                spark = store.unpack(archive)
-                progress.update(task, completed=88, description=f"{label} · validating")
-                if not (spark / "bin/spark-submit").is_file() or not (spark / "jars").is_dir():
-                    raise ValueError("Spark archive is missing spark-submit or jars")
-                if not (spark / "jars" / f"spark-core_{scala}-{version}.jar").is_file():
-                    raise ValueError("Downloaded Spark version does not match selection")
-                scala_libraries = list((spark / "jars").glob("scala-library-*.jar"))
-                if len(scala_libraries) != 1 or not scala_libraries[0].name.startswith(f"scala-library-{scala}."):
-                    raise ValueError("Downloaded Spark Scala binary does not match selection")
-                java = java_homes[java_major]
-                bundle_name = BUNDLE_NAME.fullmatch(Path(row["bundle"]).name)
-                if not bundle_name:
-                    raise ValueError(f"Invalid supplied bundle name: {row['bundle']}")
-                agent_version = bundle_name[3]
-                configuration_id = (
-                    f"spark-{version}-scala-{scala}-agent-{agent_version}-"
-                    f"{row['archive'].split('-bin-', 1)[1].removesuffix('.tgz')}"
-                )
-                configuration = {
-                    "id": configuration_id, "spark_version": version, "java_major": java_major,
-                    "spark_home": str(spark), "java_home": str(java),
-                    "bundle": str(Path(row["bundle"]).resolve()), "examples": str(Path(row["examples"]).resolve()),
-                    "provenance": {"spark_url": row["url"], "spark_sha512": expected},
-                }
-                progress.update(task, completed=100, description=f"{label} · ready")
-                return configuration
-            except BaseException:
-                progress.update(task, description=f"{label} · failed")
-                raise
-
+    def prepare(self, rows: list[dict]) -> list[dict]:
         configurations: list[dict | None] = [None] * len(rows)
-        with progress:
+        with self._progress:
             executor = concurrent.futures.ThreadPoolExecutor(max_workers=SETTINGS.spark_workers)
-            futures = {
-                executor.submit(prepare_distribution, index, row): index
-                for index, row in enumerate(rows)
-            }
+            futures = {}
+            for index, row in enumerate(rows):
+                label = escape(f"Spark {row['spark_version']} / Scala {row['scala_binary']}")
+                task = self._progress.add_task(f"{label} · queued", total=100)
+                futures[executor.submit(self._prepare_distribution, row, label, task)] = index
             try:
                 for future in concurrent.futures.as_completed(futures):
                     configurations[futures[future]] = future.result()
@@ -420,20 +321,183 @@ def prepare(dist: Path, cache: Path, spark_selector: str, scala_selector: str) -
                 raise
             else:
                 executor.shutdown(wait=True)
-        ready_configurations = [config for config in configurations if config is not None]
-        content = {
-            "configurations": ready_configurations, "bootstrap_manifest": str(store.path),
-            "input_artifacts": {
-                path: digest_file(Path(path), "sha256")
-                for path in sorted({
-                    config[key] for config in ready_configurations for key in ("bundle", "examples")
-                })
-            },
+        return [config for config in configurations if config is not None]
+
+    def _prepare_distribution(self, row: dict, label: str, task: TaskID) -> dict:
+        version, scala = row["spark_version"], row["scala_binary"]
+        try:
+            if not self._interactive:
+                print(f"Preparing Spark {version} / Scala {scala}: {row['archive']}", flush=True)
+            archive, expected = self._download(row, label, task)
+            self._progress.update(task, completed=75, description=f"{label} · extracting")
+            spark = self._store.unpack(archive)
+            self._progress.update(task, completed=88, description=f"{label} · validating")
+            _validate_spark(spark, version, scala)
+            java = self._java_homes[java_major_for_spark(version)]
+            configuration = _spark_configuration(row, spark, java, expected)
+            self._progress.update(task, completed=100, description=f"{label} · ready")
+            return configuration
+        except BaseException:
+            self._progress.update(task, description=f"{label} · failed")
+            raise
+
+    def _download(self, row: dict, label: str, task: TaskID) -> tuple[Path, str]:
+        self._progress.update(task, description=f"{label} · checking checksum")
+        with self._store._manifest_lock:
+            record = self._store.manifest["downloads"].get(row["url"])
+        expected = record["digest"] if record else checksum(
+            read_public(row["checksum_url"]).decode(), "sha512",
+        )
+        self._progress.update(task, completed=5, description=f"{label} · downloading")
+        archive = self._store.download(
+            row["url"], expected, row["checksum_url"], self._download_progress(row, label, task),
+        )
+        return archive, expected
+
+    def _download_progress(self, row: dict, label: str, task: TaskID) -> Callable[[int, int | None], None]:
+        last_report = time.monotonic()
+
+        def report_progress(downloaded: int, total: int | None) -> None:
+            nonlocal last_report
+            completed = 5 + 70 * downloaded / total if total else 5
+            size = downloaded // (1024 * 1024)
+            suffix = f" / {total // (1024 * 1024)} MiB" if total else ""
+            if not self._interactive and time.monotonic() - last_report >= 30:
+                print(f"  {row['archive']}: {size} MiB downloaded{suffix}", flush=True)
+                last_report = time.monotonic()
+            self._progress.update(
+                task,
+                completed=min(completed, 75),
+                description=f"{label} · downloading {size} MiB{suffix}",
+            )
+
+        return report_progress
+
+
+def _validate_spark(spark: Path, version: str, scala: str) -> None:
+    if not (spark / "bin/spark-submit").is_file() or not (spark / "jars").is_dir():
+        raise ValueError("Spark archive is missing spark-submit or jars")
+    if not (spark / "jars" / f"spark-core_{scala}-{version}.jar").is_file():
+        raise ValueError("Downloaded Spark version does not match selection")
+    scala_libraries = list((spark / "jars").glob("scala-library-*.jar"))
+    if len(scala_libraries) != 1 or not scala_libraries[0].name.startswith(f"scala-library-{scala}."):
+        raise ValueError("Downloaded Spark Scala binary does not match selection")
+
+
+def _spark_configuration(row: dict, spark: Path, java: Path, expected: str) -> dict:
+    version = row["spark_version"]
+    bundle_name = BUNDLE_NAME.fullmatch(Path(row["bundle"]).name)
+    if not bundle_name:
+        raise ValueError(f"Invalid supplied bundle name: {row['bundle']}")
+    agent_version = bundle_name[3]
+    configuration_id = (
+        f"spark-{version}-scala-{row['scala_binary']}-agent-{agent_version}-"
+        f"{row['archive'].split('-bin-', 1)[1].removesuffix('.tgz')}"
+    )
+    return {
+        "id": configuration_id, "spark_version": version, "java_major": java_major_for_spark(version),
+        "spark_home": str(spark), "java_home": str(java),
+        "bundle": str(Path(row["bundle"]).resolve()), "examples": str(Path(row["examples"]).resolve()),
+        "provenance": {"spark_url": row["url"], "spark_sha512": expected},
+    }
+
+
+def _save_configurations(store: Cache, configurations: list[dict]) -> Path:
+    content = {
+        "configurations": configurations, "bootstrap_manifest": str(store.path),
+        "input_artifacts": {
+            path: digest_file(Path(path), "sha256")
+            for path in sorted({
+                config[key] for config in configurations for key in ("bundle", "examples")
+            })
         }
-        identity = hashlib.sha256(json.dumps(content, sort_keys=True).encode()).hexdigest()[:20]
-        path = cache / "configurations" / f"{identity}.json"
-        atomic_json(path, content)
-        return path
+    }
+    identity = hashlib.sha256(json.dumps(content, sort_keys=True).encode()).hexdigest()[:20]
+    path = store.root / "configurations" / f"{identity}.json"
+    atomic_json(path, content)
+    return path
+
+
+def _archive_members(source: tarfile.TarFile) -> dict[PurePosixPath, tarfile.TarInfo]:
+    names: dict[PurePosixPath, tarfile.TarInfo] = {}
+    for member in source.getmembers():
+        name = PurePosixPath(member.name)
+        if name == PurePosixPath(".") and member.isdir():
+            continue
+        if name.is_absolute() or ".." in name.parts or not name.parts:
+            raise ValueError("Unsafe archive member path")
+        _add_archive_member(names, name, member)
+    return names
+
+
+def _add_archive_member(
+    names: dict[PurePosixPath, tarfile.TarInfo], name: PurePosixPath, member: tarfile.TarInfo,
+) -> None:
+    existing = names.get(name)
+    if existing is not None:
+        if existing.isdir() and member.isdir():
+            return
+        raise ValueError("Unsupported or duplicate archive member")
+    if not any((member.isfile(), member.isdir(), member.issym(), member.islnk())):
+        raise ValueError("Unsupported or duplicate archive member")
+    names[name] = member
+
+
+def _archive_root(names: dict[PurePosixPath, tarfile.TarInfo], destination: Path) -> Path:
+    roots = {name.parts[0] for name in names}
+    if len(roots) != 1:
+        raise ValueError("Runtime archive must contain exactly one root")
+    root_name = PurePosixPath(next(iter(roots)))
+    if root_name in names and not names[root_name].isdir():
+        raise ValueError("Runtime archive root must be a directory")
+    for name in names:
+        if any(parent in names and not names[parent].isdir() for parent in name.parents if parent.parts):
+            raise ValueError("Archive member has a non-directory parent")
+    return destination / str(root_name)
+
+
+def _extract_files(
+    source: tarfile.TarFile, names: dict[PurePosixPath, tarfile.TarInfo], destination: Path,
+) -> None:
+    for name, member in names.items():
+        target = destination / str(name)
+        if member.isdir():
+            target.mkdir(parents=True, exist_ok=True)
+        elif member.isfile():
+            target.parent.mkdir(parents=True, exist_ok=True)
+            with source.extractfile(member) as stream, target.open("wb") as output:
+                shutil.copyfileobj(stream, output)
+            target.chmod(member.mode & 0o777)
+
+
+def _extract_hard_links(
+    names: dict[PurePosixPath, tarfile.TarInfo], destination: Path, root: Path,
+) -> None:
+    for name, member in names.items():
+        if not member.islnk():
+            continue
+        target = destination / str(name)
+        link = destination / member.linkname
+        if PurePosixPath(member.linkname).is_absolute() or not link.resolve().is_relative_to(root.resolve()) or not link.is_file():
+            raise ValueError("Unsafe archive hard link")
+        target.parent.mkdir(parents=True, exist_ok=True)
+        os.link(link, target)
+
+
+def _extract_symlinks(
+    names: dict[PurePosixPath, tarfile.TarInfo], destination: Path, root: Path,
+) -> None:
+    for name, member in names.items():
+        if not member.issym():
+            continue
+        target = destination / str(name)
+        if PurePosixPath(member.linkname).is_absolute():
+            raise ValueError("Unsafe absolute archive symlink")
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.symlink_to(member.linkname)
+    for name in names:
+        if not (destination / str(name)).resolve().is_relative_to(root.resolve()):
+            raise ValueError("Archive link escapes its root")
 
 
 def main() -> None:
