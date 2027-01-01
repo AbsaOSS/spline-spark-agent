@@ -1408,7 +1408,7 @@
                 <groupId>io.netty</groupId>
                 <artifactId>netty-common</artifactId>
                 <scope>provided</scope>
-                <version>4.1.96.Final</version>
+                <version>4.1.118.Final</version>
             </dependency>
             <dependency>
                 <groupId>io.netty</groupId>
