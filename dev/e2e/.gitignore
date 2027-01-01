@@ -1,6 +1,2 @@
-.venv/
 __pycache__/
 *.pyc
-*.local.json
-results/
-downloads/

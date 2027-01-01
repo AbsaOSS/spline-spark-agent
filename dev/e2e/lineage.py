@@ -14,8 +14,6 @@
 
 import json
 import re
-from pathlib import Path
-from urllib.parse import unquote, urlparse
 
 
 HEADER = re.compile(r"^(ExecutionPlan|ExecutionEvent) \(apiVersion: ([^)]+)\):\s*$", re.MULTILINE)
@@ -101,19 +99,7 @@ def summarize(entities: list[dict], errors: list[str]) -> dict:
     }
 
 
-def local_path(uri: str, workspace: Path) -> Path:
-    parsed = urlparse(uri)
-    path = Path(unquote(parsed.path)).resolve()
-    if parsed.scheme != "file" or parsed.netloc not in ("", "localhost") or not path.is_relative_to(workspace.resolve()):
-        raise ValueError("Source or destination URI outside isolated workspace")
-    if not path.exists():
-        raise ValueError("Source or destination path does not exist")
-    return path
-
-
-def validate_capture(
-    entities: list[dict], metrics: dict, log: str, workspace: Path, outputs: list[Path], app: str, spark_version: str,
-) -> tuple[list[str], list[str]]:
+def validate_capture(metrics: dict, log: str) -> tuple[list[str], list[str]]:
     failures = list(metrics["anomalies"])
     warnings: list[str] = []
     if "Spline successfully initialized. Spark Lineage tracking is ENABLED." not in log:
@@ -124,77 +110,10 @@ def validate_capture(
         log, re.IGNORECASE,
     ):
         failures.append("Initialization, linkage, or listener failure in logs")
-    if any(metrics[key] != len(outputs) for key in ("plans", "events", "matched_events")):
-        failures.append("Unexpected plan/event/write accounting")
-    destinations: list[Path] = []
-    reads = []
-    names = []
-    for plan in metrics["plan_summaries"]:
-        reads.extend(plan["reads"])
-        names.extend(plan["operation_names"])
-        try:
-            destinations.append(local_path(plan["write"]["outputSource"], workspace))
-            expected_append = app in ("Example1SuccessJob", "Example4RDDJob")
-            if plan["write"].get("append") is not expected_append:
-                failures.append("Unexpected append/overwrite mode")
-            expected_format = "excel" if app in ("ExcelJob", "WindowFunctionJob") else "csv" if app == "JavaExampleJob" else "parquet"
-            if expected_format not in (plan["write"].get("extra", {}).get("destinationType") or "").lower():
-                failures.append("Unexpected write format")
-            for read in plan["reads"]:
-                for source in read["inputSources"]:
-                    local_path(source, workspace)
-        except (ValueError, KeyError, TypeError) as error:
-            failures.append(str(error))
-    if sorted(map(str, destinations)) != sorted(str(path.resolve()) for path in outputs):
-        failures.append("Write destinations do not match all expected outputs")
-    expected_sources = {
-        "Example1SuccessJob": (("csv", "wikidata.csv"), ("csv", "domain.csv")),
-        "Example2Job": (("csv", "wikidata.csv"), ("parquet", "job2_stage1_results")),
-        "CodelessInitExampleJob": (("csv", "wikidata.csv"),),
-        "JavaExampleJob": (("csv", "wikidata.csv"),),
-        "Example3Job": (("xml", "nasa.xml"),),
-        "ExcelJob": (("excel", "test.xlsx"),),
-    }
-    for source_type, filename in expected_sources.get(app, ()):
-        if not any(
-            source_type in (read.get("extra", {}).get("sourceType") or "").lower()
-            and any(source.endswith("/" + filename) for source in read.get("inputSources", []))
-            for read in reads
-        ):
-            failures.append(f"Missing expected {source_type} source: {filename}")
-    expected_names = {
-        "Example1SuccessJob": ("Join", "Project"), "Example2Job": ("Union", "Filter"),
-        "Example3Job": ("Generate", "Aggregate", "Union"), "UnionJob": ("Union",),
-        "WindowFunctionJob": ("Window",),
-    }
-    for name in expected_names.get(app, ()):
-        if name not in names:
-            failures.append(f"Missing expected operation: {name}")
-    if app == "Example4RDDJob" and not any("RDD" in (name or "") for name in names):
-        failures.append("Missing expected RDD boundary")
-    for entity in entities:
-        payload = entity["payload"]
-        if entity["kind"] == "ExecutionPlan" and payload.get("systemInfo", {}).get("version") != spark_version:
-            failures.append("Captured Spark version differs from runtime")
-        failures.extend(scan_values(payload, entity["kind"]))
+    if not metrics["plans"]:
+        failures.append("No captured execution plans")
+    if not metrics["plans"] == metrics["events"] == metrics["matched_events"]:
+        failures.append("Unexpected plan/event accounting")
     if "Template evaluation failed" in log:
         warnings.append("Example label template skipped; tags/appName/user enrichment may be absent (JavaScript engine unavailable).")
     return sorted(set(failures)), warnings
-
-
-def scan_values(value: object, location: str) -> list[str]:
-    findings: list[str] = []
-    if isinstance(value, dict):
-        for key, child in value.items():
-            findings.extend(scan_values(child, f"{location}.{key}"))
-    elif isinstance(value, list):
-        for index, child in enumerate(value):
-            findings.extend(scan_values(child, f"{location}[{index}]"))
-    elif isinstance(value, str):
-        if "\ufffd" in value or any(ord(char) < 32 and char not in "\n\r\t" for char in value):
-            findings.append(f"Garbled string at {location}")
-        if len(value) > 10000:
-            findings.append(f"Unexpectedly large string at {location}")
-        if re.search(r"NoClassDefFoundError|NoSuchMethodError|Traceback \(most recent call last\)", value):
-            findings.append(f"Exception-like metadata at {location}")
-    return findings

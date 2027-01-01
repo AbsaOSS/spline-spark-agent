@@ -20,6 +20,12 @@ import urllib.request
 from pathlib import Path
 
 from run import BUNDLE_NAME
+from settings import SETTINGS
+from workloads import APPS
+
+
+def ready_binary(filename: str) -> bool:
+    return re.search(r"-bin-hadoop\d", filename) is not None
 
 
 def binary_scala(filename: str, spark_minor: str) -> str:
@@ -33,12 +39,13 @@ def select_binaries(html: str, version: str, scala: str) -> list[str]:
     filenames = set(re.findall(r'href="([^"/]+-bin-[^"/]+\.tgz)"', html))
     return sorted(
         name for name in filenames
-        if name.startswith(f"spark-{version}-bin-") and binary_scala(name, version.rsplit(".", 1)[0]) == scala
+        if name.startswith(f"spark-{version}-bin-") and ready_binary(name)
+        and binary_scala(name, version.rsplit(".", 1)[0]) == scala
     )
 
 
 def read_index(url: str) -> str:
-    with urllib.request.urlopen(url, timeout=60) as response:
+    with urllib.request.urlopen(url, timeout=SETTINGS.network_timeout) as response:
         return response.read().decode("utf-8")
 
 
@@ -71,18 +78,21 @@ def discover(dist: Path) -> dict:
         base, listing = directories[version]
         binaries = select_binaries(listing, version, scala)
         if not binaries:
-            raise ValueError(f"No official binary for Spark {version} / Scala {scala}")
+            print(f"Skipping Spark {version} / Scala {scala}: no Hadoop-bundled binary", flush=True)
+            continue
         for binary in binaries:
             rows.append({
                 "bundle": str(bundle.resolve()), "examples": str((dist / f"examples_{scala}-{agent}.jar").resolve()),
                 "spark_version": version, "scala_binary": scala, "archive": binary,
                 "url": base + binary, "checksum_url": base + binary + ".sha512",
             })
-    return {"distributions": rows, "configuration_count": len(rows), "application_slots": len(rows) * 9}
+    if not rows:
+        raise ValueError("No Hadoop-bundled Spark distributions match the supplied bundles")
+    return {"distributions": rows, "configuration_count": len(rows), "application_slots": len(rows) * len(APPS)}
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Discover latest Spark patches and all binary variants matching local bundles; no downloads.")
+    parser = argparse.ArgumentParser(description="Discover latest Hadoop-bundled Spark binaries matching local bundles; no downloads.")
     parser.add_argument("--dist", type=Path, required=True)
     args = parser.parse_args()
     print(json.dumps(discover(args.dist), indent=2))

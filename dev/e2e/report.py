@@ -237,11 +237,13 @@ def generate_report(roots: list[Path], destination: Path) -> None:
     document.add_paragraph(
         f"{len(summary['configurations'])} configuration(s), {len(summary['slots'])} selected application slots: "
         + ", ".join(f"{key}={value}" for key, value in sorted(counts.items()))
-        + ". PASS covers core lineage and expected outputs; inspect warnings for incomplete metadata features.",
+        + ". Current PASS criteria cover successful execution and structural lineage with correlated events, "
+        "not application results or lineage semantics; historical attempts retain their recorded verdicts. "
+        "Inspect warnings for incomplete metadata features.",
         style="Overview Text",
     )
     document.add_paragraph(
-        "Only listed configurations and apps were tested. Untested combinations are not passes. "
+        "Only listed configurations and apps are accounted for. Blocked/not-executed slots and untested combinations are not passes. "
         "The latest supplied attempt determines each result.",
         style="Overview Text",
     )
@@ -317,7 +319,7 @@ def generate_report(roots: list[Path], destination: Path) -> None:
     document.add_paragraph(
         "The CSV lists per-app operation counts and compact JSON sizes for rough comparison. "
         "Different Spark optimizers, duplicated read nodes, cache/RDD boundaries and generated IDs can differ legitimately. "
-        "Raw graph equality is not asserted. Unexpected differences still require the human/AI smoke review described in AI_RECIPE.md."
+        "Raw graph equality is not asserted. Unexpected differences still require the evidence review described in dev/e2e/AGENTS.md."
     )
     for app in sorted({slot["app"] for slot in summary["slots"]}):
         samples = [slot for slot in summary["slots"] if slot["app"] == app and slot["latest"]["verdict"] == "PASS"]
@@ -326,8 +328,9 @@ def generate_report(roots: list[Path], destination: Path) -> None:
             document.add_paragraph(f"{app}: {len(sizes)} passing configurations; compact JSON size range {min(sizes)}-{max(sizes)} bytes.")
     document.add_heading("Limitations and evidence", 1)
     document.add_paragraph(
-        "Synthetic local workloads only; no external-service or intentional-failure examples. "
-        "String anomaly checks are not a guarantee of secret absence. Generated workspaces use an allowlisted environment. "
+        "Supplied examples with synthetic local fixtures only; no external-service or intentional-failure examples. "
+        "Structural checks do not validate application output values or app-specific lineage semantics. "
+        "Generated workspaces use an allowlisted environment. "
         "OOXML and document content are checked programmatically; no visual rendering is claimed."
     )
     for root in roots:

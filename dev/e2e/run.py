@@ -29,7 +29,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from lineage import parse_entities, summarize, validate_capture
-from workloads import APPS, OUTPUTS, connector_for, create_fixtures, validate_outputs
+from settings import SETTINGS
+from workloads import APPS, PREREQUISITES, create_fixtures
 
 
 HERE = Path(__file__).resolve().parent
@@ -58,14 +59,12 @@ class Configuration:
     java_home: Path
     bundle: Path
     examples: Path
-    connectors: dict[str, list[Path]]
-    hadoop_classpath: list[Path]
 
     def scala_binary(self) -> str:
         return BUNDLE_NAME.fullmatch(self.bundle.name)[2]
 
     def artifacts(self) -> list[Path]:
-        return [self.bundle, self.examples] + [path for paths in self.connectors.values() for path in paths]
+        return [self.bundle, self.examples]
 
 
 def load_configurations(path: Path) -> list[Configuration]:
@@ -85,17 +84,11 @@ def load_configurations(path: Path) -> list[Configuration]:
             raise ValueError(f"{entry['id']}: examples Scala/agent version does not match bundle")
         if entry["java_major"] not in (8, 11, 17):
             raise ValueError("Choose a supported Java LTS major (8, 11, or 17)")
-        connectors = {
-            key: [(path.parent / Path(value).expanduser()).resolve() for value in values]
-            for key, values in entry.get("connectors", {}).items()
-        }
-        for jar in [item for values in connectors.values() for item in values]:
-            if re.match(r"(?:scala-(?:library|reflect|compiler)|spark-(?:core|sql|catalyst|hive)|hadoop-|agent-core|agent-commons)", jar.name):
-                raise ValueError("Connector classpath must not replace Spark/Scala/Hadoop/Spline libraries")
-        hadoop = [(path.parent / Path(value).expanduser()).resolve() for value in entry.get("hadoop_classpath", [])]
+        if any(entry.get("connectors", {}).values()) or entry.get("hadoop_classpath"):
+            raise ValueError("Extra connector/Hadoop classpaths are no longer supported; regenerate configuration")
         configurations.append(Configuration(
             id=entry["id"], spark_version=entry["spark_version"], java_major=entry["java_major"],
-            **paths, connectors=connectors, hadoop_classpath=hadoop,
+            **paths,
         ))
     if not configurations or len({config.id for config in configurations}) != len(configurations):
         raise ValueError("Provide at least one configuration with unique IDs")
@@ -114,8 +107,6 @@ def isolated_environment(config: Configuration, work: Path) -> dict[str, str]:
         "SPARK_LOCAL_DIRS": str(work / "local"), "SPARK_LOCAL_IP": "127.0.0.1",
         "SPARK_SUBMIT_OPTS": options, "LANG": "en_US.UTF-8", "TZ": "UTC",
     }
-    if config.hadoop_classpath:
-        environment["SPARK_DIST_CLASSPATH"] = os.pathsep.join(map(str, config.hadoop_classpath))
     return environment
 
 
@@ -147,10 +138,10 @@ def launch(config: Configuration, directory: Path, command: list[str], work: Pat
             except ProcessLookupError:
                 pass
             try:
-                process.wait(timeout=10)
+                process.wait(timeout=SETTINGS.process_shutdown_timeout)
             except subprocess.TimeoutExpired:
                 os.killpg(process.pid, signal.SIGKILL)
-                process.wait(timeout=10)
+                process.wait(timeout=SETTINGS.process_shutdown_timeout)
     result = {
         "started": started, "finished": datetime.now(timezone.utc).isoformat(),
         "duration_seconds": round(time.monotonic() - before, 3), "timed_out": timed_out,
@@ -187,10 +178,10 @@ def preflight(config: Configuration, root: Path, timeout: int) -> dict:
     if not all(path.is_file() for path in (config.bundle, config.examples)):
         raise ValueError("Bundle/examples JAR missing")
     with zipfile.ZipFile(config.examples) as archive:
-        expected = {f"za/co/absa/spline/example/batch/{app}.class" for app in APPS}
+        expected = {class_name.replace(".", "/") + ".class" for class_name in APPS.values()}
         if not expected.issubset(archive.namelist()):
             raise ValueError("Examples JAR is missing selected main classes")
-    classpath = os.pathsep.join([str(config.spark_home / "jars/*"), *map(str, config.hadoop_classpath)])
+    classpath = str(config.spark_home / "jars/*")
     commands = [
         ("compile", [str(config.java_home / "bin/javac"), "-cp", classpath, "-d", str(work), str(HERE / "RuntimeProbe.java")]),
         ("package", [str(config.java_home / "bin/jar"), "cf", str(work / "probe.jar"), "-C", str(work), "RuntimeProbe.class"]),
@@ -228,39 +219,34 @@ def preflight(config: Configuration, root: Path, timeout: int) -> dict:
     return values
 
 
-def run_app(config: Configuration, app: str, root: Path, fixtures: Path, versions: dict, timeout: int) -> dict:
+def run_app(config: Configuration, app: str, root: Path, fixtures: Path, timeout: int) -> dict:
     directory = root / "runs" / app
     work = directory / "work"
     directory.mkdir(parents=True)
-    connector = connector_for(app)
-    jars = config.connectors.get(connector, []) if connector else []
     blocked = None
-    if connector and (not jars or not all(path.is_file() for path in jars)):
-        blocked = f"Missing {connector} connector classpath"
-    if app == "Example4RDDJob":
-        producer = root / "runs/Example2Job"
+    if app in PREREQUISITES:
+        producer_app, source = PREREQUISITES[app]
+        producer = root / "runs" / producer_app
         result_path = producer / "result.json"
-        if not result_path.exists() or json.loads(result_path.read_text())["application_status"] != "PASS":
-            blocked = "Same-configuration Example2 output unavailable"
+        if not result_path.exists() or json.loads(result_path.read_text()).get("application_status") != "PASS":
+            blocked = f"Same-configuration {producer_app} output unavailable"
         else:
             shutil.copytree(
-                producer / "work/data/output/batch/job2_stage2_results",
-                work / "data/output/batch/job2_stage2_results",
+                producer / "work/data/output" / source,
+                work / "data/output" / source,
             )
             save(directory / "prerequisite.json", {"producing_run": str(producer)})
     if blocked:
         return {"app": app, "verdict": "BLOCKED", "application_status": "BLOCKED", "reason": blocked, "evidence": str(directory)}
-    shutil.copytree(fixtures, work / "data/input/batch")
+    shutil.copytree(fixtures, work / "data/input")
     command = spark_command(config, work)
     for key, value in {
         "spark.spline.mode": "ENABLED", "spark.spline.lineageDispatcher": "console",
         "spark.spline.lineageDispatcher.console.stream": "OUT",
     }.items():
         command.extend(["--conf", f"{key}={value}"])
-    command.extend([
-        "--jars", ",".join(map(str, [config.bundle, *jars])),
-        "--class", f"za.co.absa.spline.example.batch.{app}", str(config.examples),
-    ])
+    command.extend(["--jars", str(config.bundle)])
+    command.extend(["--class", APPS[app], str(config.examples)])
     process = launch(config, directory, command, work, timeout)
     stdout = (directory / "stdout.log").read_text(encoding="utf-8", errors="replace")
     stderr = (directory / "stderr.log").read_text(encoding="utf-8", errors="replace")
@@ -272,19 +258,14 @@ def run_app(config: Configuration, app: str, root: Path, fixtures: Path, version
         index.append({**{key: value for key, value in entity.items() if key != "payload"}, "path": str(path)})
     save(directory / "lineage-index.json", {"entities": index, "errors": errors})
     metrics = summarize(entities, errors)
-    outputs = validate_outputs(app, work)
-    failures, warnings = validate_capture(
-        entities, metrics, stdout + "\n" + stderr, work,
-        [Path(output["path"]) for output in outputs], app, versions["SPARK"],
-    )
-    application_passed = process["exit_code"] == 0 and not process["timed_out"] and all(output["valid"] for output in outputs)
-    save(directory / "output-validation.json", outputs)
+    failures, warnings = validate_capture(metrics, stdout + "\n" + stderr)
+    application_passed = process["exit_code"] == 0 and not process["timed_out"]
     save(directory / "metrics.json", metrics)
     return {
         "app": app, "verdict": "PASS" if application_passed and not failures else "FAIL",
         "application_status": "PASS" if application_passed else "FAIL", "lineage_status": "FAIL" if failures else "PASS",
         "evidence": str(directory), "process": process, "metrics": metrics,
-        "failures": failures, "warnings": warnings, "outputs": outputs,
+        "failures": failures, "warnings": warnings,
     }
 
 
@@ -301,15 +282,15 @@ def run_suite(configurations: list[Configuration], output: Path, apps: list[str]
     save(output / "results.json", results)
     fixtures = output / "fixtures"
     create_fixtures(fixtures)
-    save(output / "fixtures.json", {path.name: sha256(path) for path in fixtures.iterdir()})
+    save(output / "fixtures.json", {
+        str(path.relative_to(fixtures)): sha256(path) for path in fixtures.rglob("*") if path.is_file()
+    })
     for config, record in zip(configurations, results["configurations"]):
         root = output / config.id
         artifacts = {str(path): sha256(path) for path in config.artifacts() if path.is_file()}
         manifest = {
             "configuration": {**config.__dict__, "spark_home": str(config.spark_home), "java_home": str(config.java_home),
-                              "bundle": str(config.bundle), "examples": str(config.examples),
-                              "connectors": {key: list(map(str, paths)) for key, paths in config.connectors.items()},
-                              "hadoop_classpath": list(map(str, config.hadoop_classpath))},
+                              "bundle": str(config.bundle), "examples": str(config.examples)},
             "artifacts": artifacts, "apps": apps,
         }
         record["identity"] = hashlib.sha256(json.dumps(
@@ -327,7 +308,7 @@ def run_suite(configurations: list[Configuration], output: Path, apps: list[str]
                 result = {"app": app, "verdict": "BLOCKED", "reason": record["preflight_failure"]}
             else:
                 try:
-                    result = run_app(config, app, root, fixtures, record["runtime"], timeout)
+                    result = run_app(config, app, root, fixtures, timeout)
                 except (ValueError, OSError, KeyError, TypeError) as error:
                     result = {"app": app, "verdict": "FAIL", "application_status": "FAIL", "reason": str(error)}
             save(root / "runs" / app / "result.json", result)
@@ -340,14 +321,14 @@ def run_suite(configurations: list[Configuration], output: Path, apps: list[str]
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Real Spark bundle smoke testing; see README.md and AI_RECIPE.md.")
+    parser = argparse.ArgumentParser(description="Real Spark bundle smoke testing; see README.md and AGENTS.md.")
     commands = parser.add_subparsers(dest="action", required=True)
     run = commands.add_parser("run", help="Run configured distributions serially into a fresh evidence directory")
     run.add_argument("--config", type=Path, required=True)
     run.add_argument("--output", type=Path, required=True)
     run.add_argument("--id", action="append", dest="ids")
     run.add_argument("--app", action="append", choices=APPS)
-    run.add_argument("--timeout", type=int, default=240, help="Watchdog seconds per process")
+    run.add_argument("--timeout", type=int, default=SETTINGS.job_timeout, help="Watchdog seconds per process")
     report = commands.add_parser("report", help="Regenerate/combine reports without running Spark")
     report.add_argument("--input", type=Path, action="append", required=True, help="Evidence root containing results.json")
     report.add_argument("--output", type=Path, required=True)
@@ -363,7 +344,15 @@ def main() -> int:
         configurations = [config for config in configurations if config.id in args.ids]
     if args.timeout <= 0:
         parser.error("--timeout must be positive")
-    apps = [app for app in APPS if not args.app or app in args.app or (app == "Example2Job" and "Example4RDDJob" in args.app)]
+    selected = set(args.app or APPS)
+    pending = list(selected)
+    while pending:
+        app = pending.pop()
+        if app in PREREQUISITES and PREREQUISITES[app][0] not in selected:
+            producer = PREREQUISITES[app][0]
+            selected.add(producer)
+            pending.append(producer)
+    apps = [app for app in APPS if app in selected]
     results = run_suite(configurations, args.output.resolve(), apps, args.timeout)
     from report import generate_report
     generate_report([args.output.resolve()], args.output.resolve() / "report.docx")

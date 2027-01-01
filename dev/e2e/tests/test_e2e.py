@@ -28,15 +28,24 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from discover import discover, select_binaries
 from lineage import parse_entities, summarize, validate_capture
 from report import collect_results, generate_report
-from run import Configuration, launch, load_configurations, run_suite, save, spark_command
-from workloads import create_fixtures, validate_outputs
+from run import Configuration, launch, load_configurations, run_app, run_suite, save, spark_command
+from workloads import create_fixtures
+import run as runner
 
 
 def configuration(root: Path, major: int) -> Configuration:
     return Configuration(
         id="dummy", spark_version="3.5.10", java_major=major, spark_home=root / "spark",
         java_home=root / "java", bundle=root / "spark-3.5-spline-agent-bundle_2.13-1.0.jar",
-        examples=root / "examples_2.13-1.0.jar", connectors={}, hadoop_classpath=[],
+        examples=root / "examples_2.13-1.0.jar",
+    )
+
+
+def capture_log(plan: dict, events: list[dict]) -> str:
+    return (
+        "Spline successfully initialized. Spark Lineage tracking is ENABLED.\n"
+        + "ExecutionPlan (apiVersion: 1.2):\n" + json.dumps(plan) + "\n"
+        + "\n".join("ExecutionEvent (apiVersion: 1.2):\n" + json.dumps(event) for event in events)
     )
 
 
@@ -93,29 +102,50 @@ class LineageTests(unittest.TestCase):
         self.assertIn("Dangling immediate operation reference", summarize(entities, errors)["anomalies"])
 
     def test_zero_exit_and_success_marker_cannot_hide_disabled_lineage(self) -> None:
-        with tempfile.TemporaryDirectory() as temporary:
-            work = Path(temporary)
-            destination = work / "out"
-            destination.mkdir()
-            entities, errors = parse_entities(
-                'ExecutionPlan (apiVersion: 1.2):\n'
-                + json.dumps({
-                    "id": "p", "systemInfo": {"version": "3.5.10"}, "operations": {
-                        "write": {"id": "w", "outputSource": destination.as_uri(), "append": False,
-                                  "extra": {"destinationType": "parquet"}},
-                        "other": [{"id": "u", "name": "Union"}],
-                    },
-                })
-                + '\nExecutionEvent (apiVersion: 1.2):\n{"planId":"p"}'
-            )
-            failures, warnings = validate_capture(
-                entities, summarize(entities, errors),
-                "Spline successfully initialized. Spark Lineage tracking is ENABLED.\n"
-                "Spline initialization failed! Spark Lineage tracking is DISABLED.\nTemplate evaluation failed",
-                work, [destination], "UnionJob", "3.5.10",
-            )
-            self.assertTrue(any("failure" in failure for failure in failures))
-            self.assertEqual(len(warnings), 1)
+        log = capture_log(
+            {"id": "p", "operations": {"write": {"id": "w", "outputSource": "dummy://out"}}},
+            [{"planId": "p"}],
+        ) + "\nSpline initialization failed! Spark Lineage tracking is DISABLED.\nTemplate evaluation failed"
+        entities, errors = parse_entities(log)
+        failures, warnings = validate_capture(summarize(entities, errors), log)
+        self.assertTrue(any("failure" in failure for failure in failures))
+        self.assertEqual(len(warnings), 1)
+
+    def test_valid_structure_does_not_require_example_metadata_or_existing_paths(self) -> None:
+        log = capture_log({
+            "id": "p", "systemInfo": {"version": "dummy"},
+            "operations": {
+                "write": {"id": "w", "outputSource": "dummy://uncreated/output", "append": True,
+                          "childIds": ["r"], "extra": {"destinationType": "dummy"}},
+                "reads": [{"id": "r", "inputSources": ["dummy://uncreated/input"],
+                           "extra": {"sourceType": "dummy"}}],
+                "other": [{"id": "o", "name": "DummyOperation"}],
+            },
+            "extra": {"dummy": "\ufffd" + "x" * 10001},
+        }, [{"planId": "p"}])
+        entities, errors = parse_entities(log)
+        failures, warnings = validate_capture(summarize(entities, errors), log)
+        self.assertEqual(failures, [])
+        self.assertEqual(warnings, [])
+
+    def test_empty_capture_cannot_pass_with_successful_initialization(self) -> None:
+        log = "Spline successfully initialized. Spark Lineage tracking is ENABLED."
+        entities, errors = parse_entities(log)
+        failures, _ = validate_capture(summarize(entities, errors), log)
+        self.assertIn("No captured execution plans", failures)
+
+    def test_capture_requires_complete_successful_event_accounting(self) -> None:
+        plan = {"id": "p", "operations": {"write": {"id": "w", "outputSource": "dummy://out"}}}
+        for events in (
+            [], [{"planId": "absent"}], [{"planId": "p", "error": {"message": "dummy"}}],
+            [{"planId": "p"}, {"planId": "p"}],
+        ):
+            with self.subTest(events=events):
+                log = capture_log(plan, events)
+                entities, errors = parse_entities(log)
+                failures, _ = validate_capture(summarize(entities, errors), log)
+                self.assertTrue(failures)
+                self.assertIn("Unexpected plan/event accounting", failures)
 
 
 class RunnerTests(unittest.TestCase):
@@ -193,8 +223,117 @@ class RunnerTests(unittest.TestCase):
             "spark-2.4.8-bin-without-hadoop-scala-2.12.tgz", "spark-2.4.8.tgz",
         )
         html = "".join(f'<a href="{name}">{name}</a>' for name in names)
-        self.assertEqual(select_binaries(html, "2.4.8", "2.12"), ["spark-2.4.8-bin-without-hadoop-scala-2.12.tgz"])
-        self.assertEqual(len(select_binaries(html, "2.4.8", "2.11")), 2)
+        self.assertEqual(select_binaries(html, "2.4.8", "2.12"), [])
+        self.assertEqual(select_binaries(html, "2.4.8", "2.11"), ["spark-2.4.8-bin-hadoop2.7.tgz"])
+
+    def test_extra_dependency_classpaths_are_rejected(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            path = Path(temporary) / "config.json"
+            entry = {
+                "id": "dummy", "spark_version": "3.5.10", "java_major": 17,
+                "spark_home": "spark", "java_home": "java",
+                "bundle": "spark-3.5-spline-agent-bundle_2.13-1.0.jar", "examples": "examples_2.13-1.0.jar",
+            }
+            for extra in ({"connectors": {"excel": ["dummy.jar"]}}, {"hadoop_classpath": ["dummy.jar"]}):
+                with self.subTest(extra=extra):
+                    save(path, {"configurations": [{**entry, **extra}]})
+                    with self.assertRaisesRegex(ValueError, "no longer supported"):
+                        load_configurations(path)
+
+    def test_selecting_dependent_examples_includes_their_producer(self) -> None:
+        root = Path("/dummy")
+        results = {"configurations": [{"artifacts_unchanged": True, "slots": []}]}
+        with patch("run.load_configurations", return_value=[configuration(root, 17)]), patch("run.run_suite", return_value=results) as submit, patch("report.generate_report"), patch.object(sys, "argv", [
+            "run.py", "run", "--config", "/dummy/config.json", "--output", "/dummy/results",
+            "--app", "OtherJob", "--app", "MareksJob",
+        ]):
+            self.assertEqual(runner.main(), 0)
+        self.assertEqual(submit.call_args.args[2], ["JansBeerJob", "OtherJob", "MareksJob"])
+
+    def test_dependent_examples_block_when_producer_is_missing_or_failed(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            for app in ("OtherJob", "MareksJob"):
+                for status in (None, "FAIL", "exception"):
+                    with self.subTest(app=app, producer=status):
+                        attempt = root / f"{app}-{status}"
+                        attempt.mkdir()
+                        if status:
+                            result = {"verdict": "FAIL"} if status == "exception" else {"application_status": status}
+                            save(attempt / "runs/JansBeerJob/result.json", result)
+                        with patch("run.launch") as submit:
+                            result = run_app(configuration(root, 17), app, attempt, root / "fixtures", 1)
+                        self.assertEqual(result["verdict"], "BLOCKED")
+                        self.assertIn("JansBeerJob", result["reason"])
+                        submit.assert_not_called()
+
+    def test_consumer_copies_producer_artifacts_without_validating_contents(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            fixtures = root / "fixtures"
+            create_fixtures(fixtures)
+            producer = root / "runs/JansBeerJob"
+            output = producer / "work/data/output/batchWithDependencies/beerConsCtl"
+            output.mkdir(parents=True)
+            (output / "part-0.parquet").write_bytes(b"synthetic producer artifact")
+            save(producer / "result.json", {"application_status": "PASS", "lineage_status": "FAIL", "verdict": "FAIL"})
+
+            def submit(config, directory, command, work, timeout):
+                self.assertEqual(
+                    (work / "data/output/batchWithDependencies/beerConsCtl/part-0.parquet").read_bytes(),
+                    b"synthetic producer artifact",
+                )
+                (directory / "stdout.log").write_text(capture_log(
+                    {"id": "p", "operations": {"write": {"id": "w", "outputSource": "dummy://out"}}},
+                    [{"planId": "p"}],
+                ))
+                (directory / "stderr.log").write_text("")
+                return {"exit_code": 0, "timed_out": False}
+
+            with patch("run.launch", side_effect=submit):
+                result = run_app(configuration(root, 17), "OtherJob", root, fixtures, 1)
+            self.assertEqual(result["verdict"], "PASS")
+
+    def test_runner_uses_process_and_lineage_status_without_reading_results(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            fixtures = root / "fixtures"
+            create_fixtures(fixtures)
+
+            log = capture_log(
+                {"id": "p", "operations": {"write": {"id": "w", "outputSource": "dummy://out"}}},
+                [{"planId": "p"}],
+            )
+
+            def submit(config, directory, command, work, timeout):
+                output = work / "data/output/batchWithDependencies/beerConsCtl"
+                output.mkdir(parents=True)
+                (output / "part-0.parquet").write_bytes(b"not a Parquet file")
+                (directory / "stdout.log").write_text(log if has_lineage else "")
+                (directory / "stderr.log").write_text("")
+                return {"exit_code": exit_code, "timed_out": timed_out}
+
+            for exit_code, timed_out, has_lineage, expected in (
+                (0, False, True, "PASS"), (1, False, True, "FAIL"),
+                (-15, True, True, "FAIL"), (0, False, False, "FAIL"),
+            ):
+                attempt = root / f"{exit_code}-{timed_out}-{has_lineage}"
+                attempt.mkdir()
+                app = "JansBeerJob"
+                with self.subTest(exit_code=exit_code, timed_out=timed_out, has_lineage=has_lineage), patch("run.launch", side_effect=submit) as launch_job:
+                    result = run_app(configuration(root, 17), app, attempt, fixtures, 1)
+                    self.assertEqual(result["verdict"], expected)
+                    self.assertEqual(result["lineage_status"], "PASS" if has_lineage else "FAIL")
+                    self.assertEqual(result["application_status"], "PASS" if exit_code == 0 and not timed_out else "FAIL")
+                    self.assertNotIn("outputs", result)
+                    self.assertFalse((attempt / "runs" / app / "output-validation.json").exists())
+                    command = launch_job.call_args.args[2]
+                    self.assertEqual(
+                        command[-3:],
+                        ["--class", f"za.co.absa.spline.example.batchWithDependencies.{app}",
+                         str(configuration(root, 17).examples)],
+                    )
+                    self.assertTrue((attempt / "runs" / app / "work/data/input/batchWithDependencies/beerConsum.csv").is_file())
 
     def test_discovery_uses_current_server_when_latest_patch_is_not_archived(self) -> None:
         archive = "https://archive.apache.org/dist/spark/"
@@ -221,31 +360,22 @@ class RunnerTests(unittest.TestCase):
             self.assertTrue(result["distributions"][0]["url"].startswith(current))
 
 
-class OutputAndReportTests(unittest.TestCase):
-    def test_rdd_output_checks_values_not_directory_presence(self) -> None:
-        import pyarrow as arrow
-        import pyarrow.parquet as parquet
-
+class ReportTests(unittest.TestCase):
+    def test_cli_keeps_report_with_run_evidence_and_supports_regeneration(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
-            work = Path(temporary)
-            output = work / "data/output/batch/jobrdd_results"
-            output.mkdir(parents=True)
-            part = output / "part-0.parquet"
-            parquet.write_table(arrow.Table.from_pylist([{"foo": 40}, {"foo": 40}, {"foo": 10}]), part)
-            self.assertTrue(validate_outputs("Example4RDDJob", work)[0]["valid"])
-            parquet.write_table(arrow.Table.from_pylist([{"foo": 40}, {"foo": 10}]), part)
-            self.assertFalse(validate_outputs("Example4RDDJob", work)[0]["valid"])
-
-    def test_generated_xlsx_is_not_mistaken_for_transformed_output(self) -> None:
-        with tempfile.TemporaryDirectory() as temporary:
-            import shutil
-
-            work = Path(temporary)
-            create_fixtures(work / "fixtures")
-            output = work / "data/output/batch"
-            output.mkdir(parents=True)
-            shutil.copyfile(work / "fixtures/test.xlsx", output / "result.xlsx")
-            self.assertFalse(validate_outputs("ExcelJob", work)[0]["valid"])
+            root = Path(temporary).resolve()
+            results = {"configurations": [{"artifacts_unchanged": True, "slots": [{"verdict": "PASS"}]}]}
+            with patch("run.HERE", root / "dev/e2e"), patch("run.load_configurations", return_value=[configuration(root, 17)]), patch("run.run_suite", return_value=results), patch("report.generate_report") as generate:
+                for arguments in (
+                    ["run.py", "run", "--config", str(root / "config.json"), "--output", str(root / "evidence")],
+                    ["run.py", "report", "--input", str(root / "evidence"), "--output", str(root / "evidence/combined.docx")],
+                ):
+                    with self.subTest(arguments=arguments), patch.object(sys, "argv", arguments):
+                        self.assertEqual(runner.main(), 0)
+                        destination = generate.call_args.args[1]
+                        self.assertEqual(destination.parent, root / "evidence")
+                        self.assertEqual(destination.suffix, ".docx")
+                        self.assertEqual(destination.name, "report.docx" if arguments[1] == "run" else "combined.docx")
 
     def test_report_keeps_failed_retry_and_generates_openable_word_file(self) -> None:
         from docx import Document
@@ -263,7 +393,12 @@ class OutputAndReportTests(unittest.TestCase):
             self.assertEqual(len(combined["slots"][0]["attempts"]), 2)
             report = root / "report.docx"
             generate_report(roots, report)
-            self.assertTrue(any(paragraph.text == "UnionJob: FAIL" for paragraph in Document(report).paragraphs))
+            paragraphs = [paragraph.text for paragraph in Document(report).paragraphs]
+            self.assertIn("UnionJob: FAIL", paragraphs)
+            self.assertTrue(any("structural lineage with correlated events" in paragraph for paragraph in paragraphs))
+            self.assertTrue(any("historical attempts retain their recorded verdicts" in paragraph for paragraph in paragraphs))
+            self.assertTrue(any("dev/e2e/AGENTS.md" in paragraph for paragraph in paragraphs))
+            self.assertFalse(any("AI_RECIPE.md" in paragraph for paragraph in paragraphs))
             with self.assertRaisesRegex(ValueError, "already exists"):
                 generate_report(roots, report)
 

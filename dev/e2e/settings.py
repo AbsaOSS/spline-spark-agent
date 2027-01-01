@@ -1,0 +1,100 @@
+# Copyright 2026 ABSA Group Limited
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+"""Load E2E settings from the harness's explicit TOML configuration."""
+
+import re
+import tomllib
+from dataclasses import dataclass
+from pathlib import Path, PurePosixPath
+
+
+@dataclass(frozen=True)
+class Settings:
+    java_versions: dict[int, str]
+    apps: dict[str, str]
+    prerequisites: dict[str, tuple[str, str]]
+    spark_workers: int
+    network_timeout: int
+    download_timeout: int
+    jdk_install_timeout: int
+    jdk_version_timeout: int
+    job_timeout: int
+    process_shutdown_timeout: int
+
+
+def load_settings(path: Path) -> Settings:
+    if not path.is_file():
+        raise ValueError(f"E2E settings file is missing: {path}")
+    try:
+        with path.open("rb") as stream:
+            values = tomllib.load(stream)
+    except tomllib.TOMLDecodeError as error:
+        raise ValueError(f"Invalid TOML in E2E settings file: {path}") from error
+
+    def mapping(name: str) -> dict:
+        value = values.get(name)
+        if not isinstance(value, dict):
+            raise ValueError(f"{name} must be a TOML table in {path}")
+        return value
+
+    def timeout(name: str) -> int:
+        value = timeouts.get(name)
+        if type(value) is not int or value <= 0:
+            raise ValueError(f"timeouts.{name} must be a positive integer in {path}")
+        return value
+
+    java_versions = mapping("java_versions")
+    if set(java_versions) != {"8", "11", "17"} or any(
+        not isinstance(version, str) or not re.fullmatch(rf"{major}\.[A-Za-z0-9.+_-]+", version)
+        for major, version in java_versions.items()
+    ):
+        raise ValueError(f"java_versions must provide SDKMAN identifiers for Java 8, 11 and 17 in {path}")
+    apps = mapping("apps")
+    if not apps or any(
+        not re.fullmatch(r"[A-Za-z][A-Za-z0-9_]*", name)
+        or not isinstance(class_name, str)
+        or not re.fullmatch(r"[A-Za-z_$][A-Za-z0-9_$]*(?:\.[A-Za-z_$][A-Za-z0-9_$]*)+", class_name)
+        for name, class_name in apps.items()
+    ):
+        raise ValueError(f"apps must map job names to fully qualified Java/Scala classes in {path}")
+    prerequisites: dict[str, tuple[str, str]] = {}
+    order = {name: index for index, name in enumerate(apps)}
+    for consumer, prerequisite in mapping("prerequisites").items():
+        if not isinstance(prerequisite, list) or len(prerequisite) != 2 or not all(
+            isinstance(value, str) for value in prerequisite
+        ):
+            raise ValueError(f"prerequisites must contain [producer, output path] pairs in {path}")
+        producer, source = prerequisite
+        if consumer not in order or producer not in order or order[producer] >= order[consumer]:
+            raise ValueError(f"prerequisites requires each producer before its consumer in apps in {path}")
+        output = PurePosixPath(source)
+        if not output.parts or output.is_absolute() or ".." in output.parts:
+            raise ValueError(f"prerequisites output paths must be relative to data/output in {path}")
+        prerequisites[consumer] = (producer, source)
+    timeouts = mapping("timeouts")
+    provisioning = mapping("provisioning")
+    spark_workers = provisioning.get("spark_workers")
+    if type(spark_workers) is not int or spark_workers <= 0:
+        raise ValueError(f"provisioning.spark_workers must be a positive integer in {path}")
+    return Settings(
+        java_versions={int(major): version for major, version in java_versions.items()},
+        apps=apps, prerequisites=prerequisites, spark_workers=spark_workers,
+        network_timeout=timeout("network"), download_timeout=timeout("download"),
+        jdk_install_timeout=timeout("jdk_install"), jdk_version_timeout=timeout("jdk_version"),
+        job_timeout=timeout("job"), process_shutdown_timeout=timeout("process_shutdown"),
+    )
+
+
+SETTINGS = load_settings(Path(__file__).resolve().with_name("config.toml"))

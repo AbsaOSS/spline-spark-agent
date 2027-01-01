@@ -1,3 +1,10 @@
+## Automated real-Spark smoke tests
+
+For server-free automated testing of the supplied compiled Scala/Java examples with
+Spline bundles, use the [E2E harness](../dev/e2e/README.md) from the repository root.
+It checks lineage structure and successful plan/event correlation, not application
+output values. The manual examples below use a Spline Producer instance.
+
 ## Run Spline examples
 
 1. Make sure the Spline Producer instance is running ([see instructions](https://absaoss.github.io/spline/#start-spline-server))
@@ -93,7 +100,7 @@ Available environment variables:
 | HTTP_PROXY_PORT        | (see [Java Networking and Proxies](https://docs.oracle.com/javase/8/docs/technotes/guides/net/proxies.html)) |
 | HTTP_NON_PROXY_HOSTS   | (see [Java Networking and Proxies](https://docs.oracle.com/javase/8/docs/technotes/guides/net/proxies.html)) |
 
-(The default values can be seen in the respective [Dockerfile](../Dockerfile))
+(The default values can be seen in the respective [Dockerfile](Dockerfile))
 
 ---
 
