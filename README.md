@@ -833,9 +833,10 @@ make e2e:self-test                      # harness regression tests; no Spark job
 ```
 
 JDK preparation requires an existing SDKMAN installation and remains sequential;
-Spark provisioning runs in parallel with console progress. The harness does not
-build the supplied JARs or require Maven. See the [harness README](dev/e2e/README.md)
-for prerequisites, selectors, configuration, full-matrix execution and evidence.
+Spark provisioning and the tested configurations run in parallel with console
+progress. The harness does not build the supplied JARs or require Maven. See the
+[harness README](dev/e2e/README.md) for prerequisites, selectors, configuration,
+full-matrix execution and evidence.
 
 ### Build docker image
 

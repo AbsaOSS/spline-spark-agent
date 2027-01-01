@@ -22,6 +22,9 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from cache_paths import cache_path
+from capacity import execution_workers
+from settings import SETTINGS
+from terminal import path_link
 
 
 def version(value: str) -> tuple[int, int]:
@@ -79,14 +82,18 @@ def main() -> int:
     args = parser.parse_args()
     repo = Path(__file__).resolve().parents[2]
     config = prepare(repo / "dist", args.cache.expanduser().resolve(), args.spark, args.scala)
-    print(f"Runnable configuration: {config}", flush=True)
+    gap = "\n" if sys.stdout.isatty() else ""  # on a terminal, set the paths apart from the progress displays
+    print(f"{gap}Runnable configuration: {path_link(config)}", flush=True)
     if args.action == "init":
         return 0
     stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
     output = args.output or repo / "dist/e2e-test-results" / f"matrix-{stamp}-{uuid.uuid4().hex[:8]}"
-    print(f"Evidence and Word report: {output}", flush=True)
+    workers, host, reason = execution_workers(SETTINGS.execution_max_parallelism)
+    print(f"Test evidence location: {path_link(output)}", flush=True)
+    print(f"Host capacity detected: {host}", flush=True)
+    print(f"Test parallelism level: {workers} ({reason}){gap}", flush=True)
     return subprocess.call([  # nosec B603
-        sys.executable, str(repo / "dev/e2e/run.py"), "run",
+        sys.executable, str(repo / "dev/e2e/run.py"), "run", "--workers", str(workers),
         "--config", str(config), "--output", str(output),
     ])
 

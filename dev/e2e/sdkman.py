@@ -58,31 +58,31 @@ class Sdkman:
                 fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
             except BlockingIOError as error:
                 raise ValueError(f"Another E2E invocation is provisioning SDKMAN Java {version}") from error
-            if not sys.stderr.isatty():
-                print(f"Preparing SDKMAN Java {version}", flush=True)
-            with tempfile.TemporaryDirectory(prefix=f"spline-sdkman-{major}-") as temporary:
-                workspace = Path(temporary)
-                shutil.copytree(self.root / "src", workspace / "src")
-                for name in ("libexec", "contrib", "candidates"):
-                    (workspace / name).symlink_to(self.root / name, target_is_directory=True)
-                for name in ("etc", "ext", "tmp", "var"):
-                    (workspace / name).mkdir()
-                for name in ("candidates", "platform", "version", "version_native"):
-                    source = self.root / "var" / name
-                    if source.is_file():
-                        shutil.copyfile(source, workspace / "var" / name)
-                (workspace / "etc/config").write_text(
-                    "sdkman_auto_answer=true\nsdkman_auto_env=false\n"
-                    "sdkman_selfupdate_feature=false\nsdkman_colour_enable=false\n"
-                    "sdkman_checksum_enable=true\nsdkman_insecure_ssl=false\n"
-                    "sdkman_debug_mode=false\nsdkman_auto_complete=false\n",
-                    encoding="utf-8",
-                )
-                output = self._install(workspace, version)
-                matches = re.findall(r"^SPLINE_JAVA_HOME=(/.+)$", output, re.MULTILINE)
-                if len(matches) != 1:
-                    raise ValueError(f"SDKMAN did not return one Java home for {version}")
-                home = Path(matches[0]).resolve()
+            home = (self.root / "candidates/java" / version).resolve()
+            if not home.is_dir():  # an installed JDK skips SDKMAN, whose every command first polls its server
+                with tempfile.TemporaryDirectory(prefix=f"spline-sdkman-{major}-") as temporary:
+                    workspace = Path(temporary)
+                    shutil.copytree(self.root / "src", workspace / "src")
+                    for name in ("libexec", "contrib", "candidates"):
+                        (workspace / name).symlink_to(self.root / name, target_is_directory=True)
+                    for name in ("etc", "ext", "tmp", "var"):
+                        (workspace / name).mkdir()
+                    for name in ("candidates", "platform", "version", "version_native"):
+                        source = self.root / "var" / name
+                        if source.is_file():
+                            shutil.copyfile(source, workspace / "var" / name)
+                    (workspace / "etc/config").write_text(
+                        "sdkman_auto_answer=true\nsdkman_auto_env=false\n"
+                        "sdkman_selfupdate_feature=false\nsdkman_colour_enable=false\n"
+                        "sdkman_checksum_enable=true\nsdkman_insecure_ssl=false\n"
+                        "sdkman_debug_mode=false\nsdkman_auto_complete=false\n",
+                        encoding="utf-8",
+                    )
+                    output = self._install(workspace, version)
+                    matches = re.findall(r"^SPLINE_JAVA_HOME=(/.+)$", output, re.MULTILINE)
+                    if len(matches) != 1:
+                        raise ValueError(f"SDKMAN did not return one Java home for {version}")
+                    home = Path(matches[0]).resolve()
             if not all((home / "bin" / tool).is_file() and os.access(home / "bin" / tool, os.X_OK)
                        for tool in ("java", "javac", "jar")):
                 raise ValueError(f"SDKMAN Java {version} is not a full executable JDK: {home}")
@@ -130,22 +130,26 @@ class Sdkman:
 def prepare_java(majors: set[int]) -> dict[int, Path]:
     sdkman = Sdkman()
     homes: dict[int, Path] = {}
+    interactive = sys.stderr.isatty()  # rich's live display replaces sys.stderr with a non-terminal proxy
     with Progress(
         SpinnerColumn(),
-        TextColumn("{task.description}"),
+        TextColumn("{task.description}:"),
+        TextColumn("{task.fields[status]}"),
         TimeElapsedColumn(),
         console=Console(stderr=True),
-        disable=not sys.stderr.isatty(),
+        disable=not interactive,
         refresh_per_second=8,
     ) as progress:
         for major in sorted(majors):
             label = f"SDKMAN Java {JAVA_VERSIONS[major]}"
-            task = progress.add_task(f"{label}: preparing", total=None)
+            if not interactive:
+                print(f"Preparing {label}", flush=True)
+            task = progress.add_task(label, total=None, status="preparing")
             try:
                 homes[major] = sdkman.java(major)
             except BaseException as error:
                 status = "interrupted" if isinstance(error, KeyboardInterrupt) else "failed"
-                progress.update(task, total=1, completed=1, description=f"{label}: [red]{status}[/red]")
+                progress.update(task, total=1, completed=1, status=f"[red]{status}[/red]")
                 raise
-            progress.update(task, total=1, completed=1, description=f"{label}: [green]ready[/green]")
+            progress.update(task, total=1, completed=1, status="[green]ready[/green]")
     return homes

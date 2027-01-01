@@ -54,7 +54,7 @@ help:
 	@echo "  e2e            show usage; with SPARK and/or SCALA, prepare/test selected versions"
 	@echo "                e.g. make e2e SPARK=3.2-3.5 SCALA=2.12,2.13"
 	@echo "                E2E_CACHE overrides the user tool cache location"
-	@echo "                dev/e2e/config.toml configures JDKs, Spark workers, apps and timeouts"
+	@echo "                dev/e2e/config.toml configures JDKs, workers, apps and timeouts"
 	@echo
 	@echo "Note: 'scala:<ver>' rewrites all pom.xml files in place."
 	@echo "      Run 'make scala:restore' before switching again to restore and remove backups."

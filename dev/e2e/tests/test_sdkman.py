@@ -120,6 +120,7 @@ class SdkmanTests(unittest.TestCase):
             self.assertEqual(prepare_java({17}), homes)
         rendered = output.getvalue()
         self.assertIn(f"SDKMAN Java {JAVA_VERSIONS[17]}: preparing", rendered)
+        self.assertNotIn("Preparing SDKMAN", rendered)
         self.assertIn("ready", rendered)
         self.assertIn("0:00:", rendered)
         self.assertIn("\x1b[?25h", rendered)
@@ -160,6 +161,13 @@ class SdkmanTests(unittest.TestCase):
             prepare_java({17})
         self.assertIn("dummy failure", str(error.exception))
         self.assertFalse((self.root / "candidates/java" / JAVA_VERSIONS[17]).exists())
+
+    def test_installed_jdk_is_validated_without_invoking_sdkman(self) -> None:
+        homes = prepare_java({17})
+        self.init.write_text('sdk() { echo "dummy failure"; return 7; }\n', encoding="utf-8")
+        self.assertEqual(prepare_java({17}), homes)
+        with self.assertRaisesRegex(ValueError, r"failed \(exit 7\)"):
+            prepare_java({11})
 
     def test_incomplete_or_wrong_major_installed_jdk_is_rejected(self) -> None:
         home = Sdkman().java(17)

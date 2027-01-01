@@ -20,6 +20,7 @@ import zipfile
 from collections import Counter, defaultdict
 from pathlib import Path
 
+from terminal import path_link
 
 NORMAL_STYLE = "Normal"
 TITLE_STYLE = "Title"
@@ -461,4 +462,4 @@ def generate_report(roots: list[Path], destination: Path) -> None:
     add_evidence_section(document, roots, summary["configurations"])
     document.save(destination)
     validate_report(destination, summary["slots"])
-    print(f"Report: {destination}", flush=True)
+    print(f"Full report: {path_link(destination)}", flush=True)

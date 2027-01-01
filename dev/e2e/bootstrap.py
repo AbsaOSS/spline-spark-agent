@@ -31,6 +31,7 @@ from collections.abc import Callable
 from pathlib import Path, PurePosixPath
 
 from cache_paths import cache_path
+from capacity import provisioning_workers
 from discover import BUNDLE_NAME, discover, ready_binary
 from public_network import APACHE_HOSTS, open_public, validate_public_url
 from rich.console import Console
@@ -215,16 +216,27 @@ class Cache:
                 self.save()
         return path
 
-    def unpack(self, archive: Path) -> Path:
+    def reuse(self, url: str) -> tuple[Path, str] | None:
+        """Find the verified runtime and archive checksum recorded for a URL without reading its archive."""
+        with self._manifest_lock:
+            record = self.manifest["downloads"].get(url, {})
+        identity = record.get("sha256")
+        if not identity:
+            return None
+        with self._key_lock(identity, self._tree_locks, self._tree_locks_guard):
+            root = self._verified_tree(identity)
+        return (root, record["digest"]) if root else None
+
+    def unpack(self, archive: Path, url: str) -> Path:
         identity = digest_file(archive, "sha256")
         with self._key_lock(identity, self._tree_locks, self._tree_locks_guard):
-            parent = self.root / "runtimes" / identity
             with self._manifest_lock:
-                record = self.manifest["trees"].get(identity)
-            if record:
-                root = parent / record["root"]
-                if root.is_dir() and tree_inventory(root) == record["files"]:
-                    return root
+                self.manifest["downloads"][url]["sha256"] = identity
+                self.save()
+            root = self._verified_tree(identity)
+            if root:
+                return root
+            parent = self.root / "runtimes" / identity
             if parent.exists():
                 shutil.rmtree(parent)
             partial = parent.with_name(parent.name + PARTIAL_SUFFIX)
@@ -239,6 +251,15 @@ class Cache:
                 self.manifest["trees"][identity] = {"root": name, "archive_sha256": identity, "files": inventory}
                 self.save()
             return parent / name
+
+    def _verified_tree(self, identity: str) -> Path | None:
+        with self._manifest_lock:
+            record = self.manifest["trees"].get(identity)
+        if record:
+            root = self.root / "runtimes" / identity / record["root"]
+            if root.is_dir() and tree_inventory(root) == record["files"]:
+                return root
+        return None
 
     def _key_lock(
         self,
@@ -305,7 +326,7 @@ class _SparkPreparation:
     def prepare(self, rows: list[dict]) -> list[dict]:
         configurations: list[dict | None] = [None] * len(rows)
         with self._progress:
-            executor = concurrent.futures.ThreadPoolExecutor(max_workers=SETTINGS.spark_workers)
+            executor = concurrent.futures.ThreadPoolExecutor(max_workers=provisioning_workers(SETTINGS.provisioning_max_parallelism))
             futures = {}
             for index, row in enumerate(rows):
                 label = escape(f"Spark {row['spark_version']} / Scala {row['scala_binary']}")
@@ -328,9 +349,14 @@ class _SparkPreparation:
         try:
             if not self._interactive:
                 print(f"Preparing Spark {version} / Scala {scala}: {row['archive']}", flush=True)
-            archive, expected = self._download(row, label, task)
-            self._progress.update(task, completed=75, description=f"{label} · extracting")
-            spark = self._store.unpack(archive)
+            self._progress.update(task, description=f"{label} · verifying")
+            reused = self._store.reuse(row["url"])
+            if reused:
+                spark, expected = reused
+            else:
+                archive, expected = self._download(row, label, task)
+                self._progress.update(task, completed=75, description=f"{label} · extracting")
+                spark = self._store.unpack(archive, row["url"])
             self._progress.update(task, completed=88, description=f"{label} · validating")
             _validate_spark(spark, version, scala)
             java = self._java_homes[java_major_for_spark(version)]
@@ -348,7 +374,8 @@ class _SparkPreparation:
         expected = record["digest"] if record else checksum(
             read_public(row["checksum_url"]).decode(), "sha512",
         )
-        self._progress.update(task, completed=5, description=f"{label} · downloading")
+        stage = "verifying archive" if record else "downloading"
+        self._progress.update(task, completed=5, description=f"{label} · {stage}")
         archive = self._store.download(
             row["url"], expected, row["checksum_url"], self._download_progress(row, label, task),
         )

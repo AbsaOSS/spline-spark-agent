@@ -25,7 +25,8 @@ class Settings:
     java_versions: dict[int, str]
     apps: dict[str, str]
     prerequisites: dict[str, tuple[str, str]]
-    spark_workers: int
+    provisioning_max_parallelism: int
+    execution_max_parallelism: int
     network_timeout: int
     download_timeout: int
     jdk_install_timeout: int
@@ -48,10 +49,13 @@ def load_settings(path: Path) -> Settings:
     prerequisites = _load_prerequisites(values, apps, path)
     timeouts = _mapping(values, "timeouts", path)
     provisioning = _mapping(values, "provisioning", path)
-    spark_workers = _positive_integer(provisioning, "spark_workers", "provisioning", path)
+    provisioning_max_parallelism = _positive_integer(provisioning, "max_parallelism", "provisioning", path)
+    execution = _mapping(values, "execution", path)
+    execution_max_parallelism = _positive_integer(execution, "max_parallelism", "execution", path)
     return Settings(
         java_versions=java_versions,
-        apps=apps, prerequisites=prerequisites, spark_workers=spark_workers,
+        apps=apps, prerequisites=prerequisites, provisioning_max_parallelism=provisioning_max_parallelism,
+        execution_max_parallelism=execution_max_parallelism,
         network_timeout=_positive_integer(timeouts, "network", "timeouts", path),
         download_timeout=_positive_integer(timeouts, "download", "timeouts", path),
         jdk_install_timeout=_positive_integer(timeouts, "jdk_install", "timeouts", path),

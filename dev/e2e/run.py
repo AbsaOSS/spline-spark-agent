@@ -22,13 +22,32 @@ import shutil
 import signal
 import subprocess  # nosec B404
 import sys
+import threading
 import time
 import zipfile
+from collections import Counter
+from collections.abc import Callable, Iterable
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 
+from capacity import execution_workers
 from lineage import parse_entities, summarize, validate_capture
+from rich.console import Console, RenderableType
+from rich.progress import (
+    BarColumn,
+    MofNCompleteColumn,
+    Progress,
+    SpinnerColumn,
+    Task,
+    TaskID,
+    TextColumn,
+    TimeElapsedColumn,
+)
+from rich.progress_bar import ProgressBar
+from rich.table import Column
+from rich.text import Text
 from settings import SETTINGS
 from workloads import APPS, PREREQUISITES, create_fixtures
 
@@ -38,6 +57,15 @@ BUNDLE_NAME = re.compile(r"spark-(\d+\.\d+)-spline-agent-bundle_(\d+\.\d+)-([A-Z
 RESULTS_FILENAME = "results.json"
 RESERVED_IDS = frozenset({RESULTS_FILENAME, "fixtures", "fixtures.json", "report.docx", "report.json", "report.csv"})
 RUNTIME_PROBE_CLASS = "za.co.absa.spline.e2e.RuntimeProbe"
+POLL_INTERVAL = 0.2
+VERDICT_STYLES = {"FAIL": "red", "BLOCKED": "yellow", "PASS": "green"}  # most severe first
+VERDICT_WORDS = {"FAIL": "FAILED", "BLOCKED": "BLOCKED", "PASS": "PASSED"}
+STOPPING = threading.Event()
+JOB_PROCESSORS = 1  # JVM processor cap; it makes the apps' own local[*] a single task thread
+
+
+class Interrupted(Exception):
+    """A launch abandoned because the suite is stopping; its slot stays unexecuted."""
 
 
 def save(path: Path, value: object) -> None:
@@ -105,7 +133,7 @@ def load_configurations(path: Path) -> list[Configuration]:
 def isolated_environment(config: Configuration, work: Path) -> dict[str, str]:
     for name in ("home", "tmp", "conf", "hadoop-conf", "local"):
         (work / name).mkdir(parents=True, exist_ok=True)
-    options = shlex.join(["-XX:ActiveProcessorCount=2", f"-Djava.io.tmpdir={work / 'tmp'}"])
+    options = shlex.join([f"-XX:ActiveProcessorCount={JOB_PROCESSORS}", f"-Djava.io.tmpdir={work / 'tmp'}"])
     environment = {
         "PATH": f"{config.java_home / 'bin'}:/usr/bin:/bin",
         "JAVA_HOME": str(config.java_home), "SPARK_HOME": str(config.spark_home),
@@ -118,6 +146,8 @@ def isolated_environment(config: Configuration, work: Path) -> dict[str, str]:
 
 
 def launch(config: Configuration, directory: Path, command: list[str], work: Path, timeout: int) -> dict:
+    if STOPPING.is_set():
+        raise Interrupted(f"Suite is stopping; not launched: {directory}")
     directory.mkdir(parents=True, exist_ok=True)
     environment = isolated_environment(config, work)
     if (directory / "command.json").exists():
@@ -127,15 +157,19 @@ def launch(config: Configuration, directory: Path, command: list[str], work: Pat
     before = time.monotonic()
     process: subprocess.Popen | None = None
     timed_out = False
+    stopped = False
     error: str | None = None
     try:
         with (directory / "stdout.log").open("wb") as out, (directory / "stderr.log").open("wb") as err:
             process = subprocess.Popen(command, cwd=work, env=environment, stdout=out, stderr=err, start_new_session=True)  # nosec B603
             save(directory / "process.json", {"pid": process.pid, "process_group": process.pid})
-            try:
-                process.wait(timeout=timeout)
-            except subprocess.TimeoutExpired:
-                timed_out = True
+            while not (timed_out or stopped):
+                try:
+                    process.wait(timeout=POLL_INTERVAL)
+                    break
+                except subprocess.TimeoutExpired:
+                    timed_out = time.monotonic() - before >= timeout
+                    stopped = STOPPING.is_set()
     except OSError as exception:
         error = f"{type(exception).__name__}: {exception}"
     finally:
@@ -151,6 +185,8 @@ def launch(config: Configuration, directory: Path, command: list[str], work: Pat
             except (ProcessLookupError, PermissionError):  # group is gone (macOS: only zombies remain)
                 pass
             process.wait(timeout=SETTINGS.process_shutdown_timeout)
+    if stopped:
+        raise Interrupted(f"Suite is stopping; terminated: {directory}")
     result = {
         "started": started, "finished": datetime.now(timezone.utc).isoformat(),
         "duration_seconds": round(time.monotonic() - before, 3), "timed_out": timed_out,
@@ -161,7 +197,7 @@ def launch(config: Configuration, directory: Path, command: list[str], work: Pat
 
 
 def spark_command(config: Configuration, work: Path) -> list[str]:
-    options = ["-XX:ActiveProcessorCount=2", f"-Djava.io.tmpdir={work / 'tmp'}"]
+    options = [f"-XX:ActiveProcessorCount={JOB_PROCESSORS}", f"-Djava.io.tmpdir={work / 'tmp'}"]
     if config.java_major >= 17:
         options.append("--add-opens=java.base/sun.net.www.protocol.jar=ALL-UNNAMED")
     command = [
@@ -189,7 +225,14 @@ def validate_preflight_artifacts(config: Configuration) -> None:
             raise ValueError("Examples JAR is missing selected main classes")
 
 
-def probe_runtime(config: Configuration, directory: Path, work: Path, timeout: int) -> dict[str, str]:
+def print_step(config: Configuration, step: str) -> None:
+    print(f"[{config.id}] {step}", flush=True)
+
+
+def probe_runtime(
+    config: Configuration, directory: Path, work: Path, timeout: int,
+    announce: Callable[[Configuration, str], None] = print_step,
+) -> dict[str, str]:
     classes = work / "classes"
     classes.mkdir()
     classpath = str(config.spark_home / "jars/*")
@@ -202,7 +245,7 @@ def probe_runtime(config: Configuration, directory: Path, work: Path, timeout: i
         ("probe", spark_command(config, work) + ["--class", RUNTIME_PROBE_CLASS, str(work / "probe.jar")]),
     ]
     for name, command in commands:
-        print(f"[{config.id}] preflight {name}", flush=True)
+        announce(config, f"preflight {name}")
         result = launch(config, directory / name, command, work, timeout)
         if result["exit_code"] != 0 or result["timed_out"]:
             raise ValueError(f"Runtime preflight {name} failed; see {directory / name}")
@@ -216,18 +259,21 @@ def probe_runtime(config: Configuration, directory: Path, work: Path, timeout: i
     if (
         not keys.issubset(values) or values["SPARK"] != config.spark_version
         or values["SCALA"].rsplit(".", 1)[0] != config.scala_binary()
-        or values["JAVA_SPEC"] != java_spec or values["PROCESSORS"] != "2"
+        or values["JAVA_SPEC"] != java_spec or values["PROCESSORS"] != str(JOB_PROCESSORS)
     ):
         raise ValueError("Probed runtime does not match requested Spark/Scala/Java/processor cap")
     return values
 
 
-def preflight(config: Configuration, root: Path, timeout: int) -> dict:
+def preflight(
+    config: Configuration, root: Path, timeout: int,
+    announce: Callable[[Configuration, str], None] = print_step,
+) -> dict:
     directory = root / "preflight"
     work = directory / "work"
     work.mkdir(parents=True)
     validate_preflight_artifacts(config)
-    values = probe_runtime(config, directory, work, timeout)
+    values = probe_runtime(config, directory, work, timeout, announce)
     examples = list((config.spark_home / "examples/jars").glob(f"spark-examples_{config.scala_binary()}-{config.spark_version}.jar"))
     if len(examples) != 1:
         raise ValueError("Stock Spark examples JAR missing or ambiguous")
@@ -292,7 +338,108 @@ def run_app(config: Configuration, app: str, root: Path, fixtures: Path, timeout
     }
 
 
-def run_suite(configurations: list[Configuration], output: Path, apps: list[str], timeout: int) -> dict:
+class _SuiteBarColumn(BarColumn):
+    """Draw the suite total in its own colour so it stands out from the configurations."""
+
+    def render(self, task: Task) -> ProgressBar:
+        bar = super().render(task)
+        if task.fields.get("suite_total"):
+            bar.complete_style = "dodger_blue1"
+        return bar
+
+
+class _TotalLastProgress(Progress):
+    """Render the first task, the suite total, below the running configurations and a blank line.
+
+    The total is a table of its own, so its bar starts right after its title instead of under the other bars.
+    """
+
+    def get_renderables(self) -> Iterable[RenderableType]:
+        tasks = self.tasks
+        yield self.make_tasks_table(tasks[1:])
+        if tasks:
+            yield Text()
+            yield self.make_tasks_table(tasks[:1])
+
+
+class SuiteProgress:
+    """Show a bar per running configuration and a total on a terminal; print plain lines elsewhere."""
+
+    def __init__(self, configurations: list[Configuration], apps: int) -> None:
+        self._interactive = sys.stderr.isatty()
+        self._configurations = len(configurations)
+        self._id_width = max((len(config.id) for config in configurations), default=0)
+        self._apps = apps
+        self._done = 0
+        self._lock = threading.Lock()
+        self._progress = _TotalLastProgress(
+            SpinnerColumn(),
+            TextColumn("{task.description}"),
+            _SuiteBarColumn(bar_width=None),
+            MofNCompleteColumn(table_column=Column(justify="right")),
+            TimeElapsedColumn(),
+            console=Console(stderr=True),
+            disable=not self._interactive,
+        )
+        self._total = self._progress.add_task(self._total_label(), total=len(configurations) * apps, suite_total=True)
+        self._tasks: dict[str, TaskID] = {}
+
+    def __enter__(self) -> "SuiteProgress":
+        if self._interactive:
+            self._progress.start()
+        return self
+
+    def __exit__(self, *exception: object) -> None:
+        if self._interactive:  # a stopped rich display would add a blank line to redirected output
+            self._progress.stop()
+            self._progress.console.print()
+
+    def begin(self, config: Configuration) -> None:
+        self._tasks[config.id] = self._progress.add_task(self._label(config, "preflighting"), total=self._apps)
+
+    def step(self, config: Configuration, step: str) -> None:
+        if not self._interactive:
+            self._line(config, step)
+
+    def starting(self, config: Configuration, app: str) -> None:
+        self._progress.update(self._tasks[config.id], description=self._label(config, app))
+        if not self._interactive:
+            self._line(config, f"{app}: starting")
+
+    def verdict(self, config: Configuration, app: str, verdict: str) -> None:
+        self._progress.advance(self._tasks[config.id])
+        self._progress.advance(self._total)
+        if not self._interactive or verdict != "PASS":
+            self._line(config, f"{app}: {verdict}", VERDICT_STYLES[verdict])
+
+    def finished(self, config: Configuration, slots: list[dict]) -> None:
+        self._progress.remove_task(self._tasks.pop(config.id))
+        with self._lock:
+            self._done += 1
+            self._progress.update(self._total, description=self._total_label())
+        if self._interactive:
+            verdicts = Counter(slot["verdict"] for slot in slots)
+            summary = ", ".join(f"{count} {verdict}" for verdict, count in verdicts.items())
+            worst = next(verdict for verdict in VERDICT_STYLES if verdict in verdicts)
+            self._line(config, f"done: {summary}", VERDICT_STYLES[worst])
+
+    def _total_label(self) -> str:
+        return f"[bold]TOTAL · {self._done} of {self._configurations} configurations done[/bold]"
+
+    def _label(self, config: Configuration, text: str) -> str:
+        return f"{config.id:<{self._id_width}} · {text}"  # padded so the separators of all configurations line up
+
+    def _line(self, config: Configuration, message: str, style: str | None = None) -> None:
+        if self._interactive:  # laid out like the bars below it: spinner column, configuration, separator
+            self._progress.console.print("  " + self._label(config, message), style=style, markup=False, highlight=False)
+        else:
+            sys.stdout.write(f"[{config.id}] {message}\n")  # one write keeps concurrent lines whole
+            sys.stdout.flush()
+
+
+def run_suite(
+    configurations: list[Configuration], output: Path, apps: list[str], timeout: int, workers: int = 1,
+) -> dict:
     output.mkdir(parents=True, exist_ok=False)
     results: dict = {
         "schema_version": 1, "created": datetime.now(timezone.utc).isoformat(),
@@ -308,25 +455,33 @@ def run_suite(configurations: list[Configuration], output: Path, apps: list[str]
     save(output / "fixtures.json", {
         str(path.relative_to(fixtures)): sha256(path) for path in fixtures.rglob("*") if path.is_file()
     })
-    for config, record in zip(configurations, results["configurations"]):
+    lock = threading.Lock()  # guards results and its file; workers own disjoint configuration directories
+    progress = SuiteProgress(configurations, len(apps))
+
+    def run_configuration(config: Configuration, record: dict) -> None:
         root = output / config.id
+        progress.begin(config)
         artifacts = {str(path): sha256(path) for path in config.artifacts() if path.is_file()}
         manifest = {
             "configuration": {**config.__dict__, "spark_home": str(config.spark_home), "java_home": str(config.java_home),
                               "bundle": str(config.bundle), "examples": str(config.examples)},
             "artifacts": artifacts, "apps": apps,
         }
-        record["identity"] = hashlib.sha256(json.dumps(
-            {"configuration": manifest["configuration"], "artifacts": artifacts}, sort_keys=True,
-        ).encode()).hexdigest()
-        record["artifacts"] = artifacts
+        with lock:
+            record["identity"] = hashlib.sha256(json.dumps(
+                {"configuration": manifest["configuration"], "artifacts": artifacts}, sort_keys=True,
+            ).encode()).hexdigest()
+            record["artifacts"] = artifacts
         save(root / "manifest.json", manifest)
         try:
-            record["runtime"] = preflight(config, root, timeout)
+            runtime = preflight(config, root, timeout, progress.step)
+            with lock:
+                record["runtime"] = runtime
         except (ValueError, OSError, subprocess.SubprocessError, zipfile.BadZipFile) as error:
-            record["preflight_failure"] = str(error)
+            with lock:
+                record["preflight_failure"] = str(error)
         for index, app in enumerate(apps):
-            print(f"[{config.id}] {app}: starting", flush=True)
+            progress.starting(config, app)
             if "preflight_failure" in record:
                 result = {"app": app, "verdict": "BLOCKED", "reason": record["preflight_failure"]}
             else:
@@ -335,23 +490,74 @@ def run_suite(configurations: list[Configuration], output: Path, apps: list[str]
                 except (ValueError, OSError, KeyError, TypeError) as error:
                     result = {"app": app, "verdict": "FAIL", "application_status": "FAIL", "reason": str(error)}
             save(root / "runs" / app / "result.json", result)
-            record["slots"][index] = result
+            with lock:
+                record["slots"][index] = result
+                save(output / RESULTS_FILENAME, results)
+            progress.verdict(config, app, result["verdict"])
+        unchanged = all(Path(path).is_file() and sha256(Path(path)) == digest for path, digest in artifacts.items())
+        with lock:
+            record["artifacts_unchanged"] = unchanged
             save(output / RESULTS_FILENAME, results)
-            print(f"[{config.id}] {app}: {result['verdict']}", flush=True)
-        record["artifacts_unchanged"] = all(Path(path).is_file() and sha256(Path(path)) == digest for path, digest in artifacts.items())
-        save(output / RESULTS_FILENAME, results)
+        progress.finished(config, record["slots"])
+
+    with progress:
+        executor = ThreadPoolExecutor(max_workers=workers)
+        futures = [
+            executor.submit(run_configuration, config, record)
+            for config, record in zip(configurations, results["configurations"])
+        ]
+        try:
+            for future in as_completed(futures):
+                future.result()
+        except BaseException:
+            STOPPING.set()  # Spark runs in its own sessions, so workers must terminate what they launched
+            raise
+        finally:
+            executor.shutdown(wait=True, cancel_futures=True)
+            STOPPING.clear()  # skipped if the wait is interrupted again, so workers keep stopping
     return results
+
+
+def result_summary(results: dict) -> Text:
+    """Lay out a finished suite's counts and overall verdict, greying out the outcomes that did not occur."""
+    records = results["configurations"]
+    verdicts = Counter(slot["verdict"] for record in records for slot in record["slots"])
+    changed = sum(not record["artifacts_unchanged"] for record in records)
+    passed = sum(
+        record["artifacts_unchanged"] and all(slot["verdict"] == "PASS" for slot in record["slots"])
+        for record in records
+    )
+    sections = (
+        ("Result:", "configuration", {"PASS": passed, "FAIL": len(records) - passed}),
+        ("of which:", "test", {verdict: verdicts[verdict] for verdict in ("PASS", "FAIL", "BLOCKED")}),
+    )
+    width = 2 + max(len(str(count)) for _, _, counts in sections for count in counts.values())
+    summary = Text()
+    for heading, noun, counts in sections:
+        summary.append(heading, style="bold")
+        summary.append("\n")
+        for verdict, count in counts.items():
+            summary.append(f"{count:>{width}} {noun}{'' if count == 1 else 's'} ")
+            summary.append(VERDICT_WORDS[verdict], style=VERDICT_STYLES[verdict] if count else "grey62")
+            summary.append("\n")
+    if changed:
+        summary.append(f"Supplied JARs changed during {changed} of the failed configurations\n", style="red")
+    overall = "PASS" if passed == len(records) else "FAIL"
+    summary.append("\nVerdict: ", style="bold")
+    summary.append(VERDICT_WORDS[overall], style=f"bold {VERDICT_STYLES[overall]}")
+    return summary
 
 
 def main() -> int:
     parser = argparse.ArgumentParser(description="Real Spark bundle smoke testing; see README.md and AGENTS.md.")
     commands = parser.add_subparsers(dest="action", required=True)
-    run = commands.add_parser("run", help="Run configured distributions serially into a fresh evidence directory")
+    run = commands.add_parser("run", help="Run configured distributions into a fresh evidence directory")
     run.add_argument("--config", type=Path, required=True)
     run.add_argument("--output", type=Path, required=True)
     run.add_argument("--id", action="append", dest="ids")
     run.add_argument("--app", action="append", choices=APPS)
     run.add_argument("--timeout", type=int, default=SETTINGS.job_timeout, help="Watchdog seconds per process")
+    run.add_argument("--workers", type=int, help="Configurations run at once (default: sized to this host)")
     report = commands.add_parser("report", help="Regenerate/combine reports without running Spark")
     report.add_argument("--input", type=Path, action="append", required=True, help="Evidence root containing results.json")
     report.add_argument("--output", type=Path, required=True)
@@ -367,6 +573,9 @@ def main() -> int:
         configurations = [config for config in configurations if config.id in args.ids]
     if args.timeout <= 0:
         parser.error("--timeout must be positive")
+    workers = execution_workers(SETTINGS.execution_max_parallelism)[0] if args.workers is None else args.workers
+    if workers <= 0:
+        parser.error("--workers must be positive")
     selected = set(args.app or APPS)
     pending = list(selected)
     while pending:
@@ -376,7 +585,8 @@ def main() -> int:
             selected.add(producer)
             pending.append(producer)
     apps = [app for app in APPS if app in selected]
-    results = run_suite(configurations, args.output.resolve(), apps, args.timeout)
+    results = run_suite(configurations, args.output.resolve(), apps, args.timeout, workers)
+    Console(soft_wrap=True).print(result_summary(results), end="\n\n")
     from report import generate_report
     generate_report([args.output.resolve()], args.output.resolve() / "report.docx")
     return int(any(

@@ -42,7 +42,8 @@ configuration/provenance in the user cache, not a Spark test result.
   absence is never a pass.
 - Treat coverage as the supplied bundle/ready-to-use Hadoop-bundled distribution
   inventory, not every supported agent Spark/Scala pair. SDKMAN JDK preparation
-  is sequential, Spark provisioning is concurrent, and Spark jobs are serial.
+  is sequential, Spark provisioning is concurrent, configurations are tested
+  concurrently, and Spark jobs within a configuration are serial.
 - Compare the same app across distribution variants, Scala versions and Spark
   releases. Use counts, sizes and read/write details as triage signals, not as
   proof of equivalence or defects.

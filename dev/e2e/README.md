@@ -73,8 +73,8 @@ make e2e SPARK='3.2, 3.4-3.5' SCALA=2.12-2.13
 
 Edit [`config.toml`](config.toml) to configure SDKMAN JDK identifiers, fully
 qualified Spark job classes, producer/consumer prerequisites, the number of
-parallel Spark provisioning workers, and Spark/JDK provisioning and job
-timeouts. Python 3.11+ reads it with the standard-library TOML parser. The
+parallel Spark provisioning workers, the limit on configurations tested
+concurrently, and Spark/JDK provisioning and job timeouts. Python 3.11+ reads it with the standard-library TOML parser. The
 harness reads this explicit file regardless of the working directory, without
 loading other configuration files or expanding environment variables.
 Missing or invalid harness settings fail before JDK/Spark provisioning.
@@ -90,10 +90,11 @@ All `[timeouts]` values must be positive integers in seconds. The runner's
 `--timeout` option overrides the configured `job` timeout. The initial Python/uv
 environment setup remains independent of these Spark/JDK settings.
 
-`[provisioning].spark_workers` must be a positive integer and bounds concurrent
-Spark archive downloads and extraction (configured default: 3; set to 1 for
-sequential Spark provisioning). JDK setup remains sequential. In an interactive
-terminal, `make e2e:init` shows a per-distribution progress bar through
+`[provisioning].max_parallelism` must be a positive integer and is the upper
+limit on Spark runtimes downloaded, extracted and verified at once (set to 1
+for sequential Spark provisioning). The actual number is
+one per CPU the process may use, never more than the limit. JDK setup remains
+sequential. In an interactive terminal, `make e2e:init` shows a per-distribution progress bar through
 download, extraction and validation; byte progress is shown when the server
 reports the archive size. Before Spark provisioning, each SDKMAN JDK shows an
 activity spinner and elapsed time until installation/reuse and validation
@@ -104,6 +105,35 @@ The same progress displays apply when a matrix target prepares missing runtimes.
 An overlapping initialization using the same cache fails rather than sharing it.
 If provisioning fails, no new runnable configuration is published and no Spark
 jobs start; already verified cache entries remain reusable.
+On later runs each cached Spark runtime is shown as `verifying` while
+every extracted file is hashed against the cache manifest; its archive is not
+read. Only a missing or modified runtime falls back to the archive, which is
+hashed against its recorded checksum (`verifying archive`), downloaded again if
+that fails, and then extracted.
+
+`[execution].max_parallelism` must be a positive integer and is the upper limit on
+how many configurations are tested at once. The actual
+number is sized to the host on every run and printed as
+`Test parallelism level` before the jobs start, below the detected host
+capacity: one configuration per two CPUs
+the process may use (its CPU affinity, reduced by a container CPU quota) and
+per 2 GiB of memory (available memory on Linux, half the physical memory
+elsewhere, reduced by a container memory limit), never more than the limit and
+never fewer than one. Each running job has a one-processor JVM cap and a 1 GiB
+driver heap, yet keeps about two cores busy (JIT and GC threads work beside the
+single task thread), which is where those figures come from. Set the limit to 1 for a
+fully serial run. Jobs of one configuration always run one after another. The
+runner's `--workers` option sets the number directly, bypassing host sizing.
+In an interactive terminal, a matrix run
+shows one bar per running configuration with its current job and, below them,
+a bold `TOTAL` bar counting finished jobs across all
+configurations; failed or blocked jobs and a verdict summary per finished
+configuration are printed above the bars. When standard error is redirected,
+the per-job `starting`/verdict lines are printed instead and may interleave
+across configurations. Results and reports keep the configured order either way.
+Every run ends with a `Result:` summary counting passed and failed
+configurations and the test verdicts within them, an overall `Verdict:` line
+and the report path.
 
 The default cache is `~/Library/Caches/spline-spark-agent/e2e` on macOS, and
 `${XDG_CACHE_HOME:-~/.cache}/spline-spark-agent/e2e` on Linux (a relative
@@ -179,8 +209,9 @@ only as needed by the selected distributions. The default Java 8 identifier
 matches the project's `.sdkmanrc`.
 Missing JDK versions are installed sequentially in isolated SDKMAN workspaces.
 Installed JDKs are reused from SDKMAN's normal candidates directory, not
-`E2E_CACHE`. The user's SDKMAN configuration, default Java and shared temporary
-files are not changed.
+`E2E_CACHE`, and are checked by the harness alone, without running SDKMAN or
+contacting its server. The user's SDKMAN configuration, default Java and shared
+temporary files are not changed.
 Overlapping harness installs of the same version fail fast; do not run manual
 `sdk install` or `sdk uninstall` for those versions during preparation.
 SDKMAN owns download/checksum verification; the harness enables its checksum
@@ -200,9 +231,9 @@ configuration in that invocation. A producer with a nonzero process exit or
 timeout blocks its dependent app. A lineage-only failure still fails the
 producer's slot, but does not by itself block its consumer if the producer
 process succeeded.
-Independent apps/configurations continue after failures. The configured watchdog
-defaults to 240 seconds per process. Ctrl-C terminates the current owned
-process group.
+Independent apps/configurations continue after failures. A watchdog stops any
+process that exceeds the configured `job` timeout. Ctrl-C terminates every running owned
+process group; unfinished slots stay recorded as not executed.
 There is no destructive reset, in-place retry or result overwrite.
 
 The underlying runner exits with `0` when selected slots passed core checks
@@ -213,7 +244,7 @@ saved accounting, including not-executed slots.
 
 Before apps, the harness compiles/submits a tiny runtime probe and runs stock
 SparkPi without Spline. It verifies Spark patch, Scala binary, requested Java
-major and the two-processor JVM cap; exact Java vendor/build/architecture and
+major and the one-processor JVM cap; exact Java vendor/build/architecture and
 Hadoop/Scala versions go into the report. An environment failure blocks the
 selected slots and is not misreported as an agent defect.
 
@@ -261,11 +292,14 @@ byte-identical graphs.
 
 ## Isolation and dependency policy
 
-Spark jobs run serially with an allowlisted environment, isolated HOME,
-Spark/Hadoop configuration, JVM temp/warehouse/local directories, loopback
-driver networking, no UI and a 1 GiB driver heap. Apps hard-code `local[*]`, so
+Configurations run concurrently, up to `[execution].max_parallelism` at a time; jobs
+within a configuration run serially. Each job has an allowlisted environment,
+isolated HOME, Spark/Hadoop configuration, JVM temp/warehouse/local directories
+and working directory, loopback driver networking on ephemeral ports, no UI and
+a 1 GiB driver heap, so concurrent jobs share only read-only runtimes, JARs and
+fixtures. Apps hard-code `local[*]`, so
 the processor cap is applied to both launcher and driver JVMs;
-`--master local[2]` alone would not cap them. `TMPDIR` alone does not isolate
+`--master local[1]` alone would not cap them. `TMPDIR` alone does not isolate
 Java temp files.
 
 Java 17 driver options include

@@ -213,6 +213,37 @@ class BootstrapTests(unittest.TestCase):
             prepare(self.dist, self.cache, "3.2", "2.12")
         self.assertEqual(launcher.read_bytes(), b"synthetic Spark launcher")
 
+    def test_verified_runtime_is_reused_without_reading_its_archive(self) -> None:
+        path = prepare(self.dist, self.cache, "3.5", "2.13")
+        launcher = load_configurations(path)[0].spark_home / "bin/spark-submit"
+        url = self.rows[0]["url"]
+        record = json.loads((self.cache / "manifest.json").read_text())["downloads"][url]
+        archive = self.cache / record["path"]
+        self.assertEqual(record["sha256"], hashlib.sha256(self.network[url]).hexdigest())
+        archive.write_bytes(b"corrupted archive")
+        with patch("bootstrap.open_public", side_effect=AssertionError("Verified runtime must be reused")):
+            self.assertEqual(prepare(self.dist, self.cache, "3.5", "2.13"), path)
+        self.assertEqual(archive.read_bytes(), b"corrupted archive")
+        launcher.write_bytes(b"corrupted")
+        self.requests.clear()
+        self.assertEqual(prepare(self.dist, self.cache, "3.5", "2.13"), path)
+        self.assertEqual(self.requests, [url])
+        self.assertEqual(archive.read_bytes(), self.network[url])
+        self.assertEqual(launcher.read_bytes(), b"synthetic Spark launcher")
+
+    def test_cache_without_recorded_archive_identity_is_upgraded_in_place(self) -> None:
+        path = prepare(self.dist, self.cache, "3.5", "2.13")
+        manifest_path = self.cache / "manifest.json"
+        manifest = json.loads(manifest_path.read_text())
+        identity = manifest["downloads"][self.rows[0]["url"]].pop("sha256")
+        manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+        runtime = self.cache / "runtimes" / identity
+        created = runtime.stat().st_ino
+        with patch("bootstrap.open_public", side_effect=AssertionError("Verified archive must be reused")):
+            self.assertEqual(prepare(self.dist, self.cache, "3.5", "2.13"), path)
+        self.assertEqual(json.loads(manifest_path.read_text())["downloads"][self.rows[0]["url"]]["sha256"], identity)
+        self.assertEqual(runtime.stat().st_ino, created)
+
     def test_required_java_majors_are_prepared_together_once(self) -> None:
         self.rows.append(self.distribution("3.2.4", "2.12", "hadoop3.2"))
         self.rows.append(self.distribution("2.4.8", "2.11", "hadoop2.7"))
@@ -232,7 +263,7 @@ class BootstrapTests(unittest.TestCase):
             barrier.wait(timeout=5)
             return original_download(store, url, expected, checksum_url, report_progress)
 
-        with patch.object(Cache, "download", wait_for_workers):
+        with patch.object(Cache, "download", wait_for_workers), patch("bootstrap.provisioning_workers", return_value=3):
             path = prepare(self.dist, self.cache, "", "")
         configurations = load_configurations(path)
         self.assertEqual([config.spark_version for config in configurations], ["3.5.8", "3.2.4", "3.3.4"])

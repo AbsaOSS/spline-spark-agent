@@ -50,7 +50,9 @@ class SelectorTests(unittest.TestCase):
             select_distributions(rows, "3.2", "2.13")
 
     def test_init_does_not_launch_runner_and_run_passes_generated_config(self) -> None:
-        with patch("bootstrap.prepare", return_value=Path("/dummy/config.json")) as prepare, patch("matrix.subprocess.call", return_value=1) as launch:
+        with patch("bootstrap.prepare", return_value=Path("/dummy/config.json")) as prepare, \
+                patch("matrix.execution_workers", return_value=(3, "dummy host", "dummy reason")), \
+                patch("matrix.subprocess.call", return_value=1) as launch:
             with patch.object(sys, "argv", ["matrix.py", "init", "--spark", "3.2-3.5", "--scala", "2.12,2.13"]):
                 self.assertEqual(main(), 0)
             launch.assert_not_called()
@@ -58,6 +60,7 @@ class SelectorTests(unittest.TestCase):
             with patch.object(sys, "argv", ["matrix.py", "run", "--output", "/dummy/results"]):
                 self.assertEqual(main(), 1)
             self.assertEqual(launch.call_args.args[0][-4:], ["--config", "/dummy/config.json", "--output", "/dummy/results"])
+            self.assertEqual(launch.call_args.args[0][-6:-4], ["--workers", "3"])
             with patch.object(sys, "argv", ["matrix.py", "run"]):
                 self.assertEqual(main(), 1)
             output = Path(launch.call_args.args[0][-1])

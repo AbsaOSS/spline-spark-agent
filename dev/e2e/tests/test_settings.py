@@ -41,7 +41,10 @@ MiddleJob = ["ProducerJob", "batch/dummy-input"]
 ConsumerJob = ["MiddleJob", "batch/dummy-output"]
 
 [provisioning]
-spark_workers = 3
+max_parallelism = 3
+
+[execution]
+max_parallelism = 5
 
 [timeouts]
 network = 3
@@ -65,7 +68,8 @@ class SettingsTests(unittest.TestCase):
         self.assertEqual(settings.java_versions, {8: "8.0.1-dummy", 11: "11.0.1-dummy", 17: "17.0.1-dummy"})
         self.assertEqual(list(settings.apps), ["ProducerJob", "MiddleJob", "ConsumerJob"])
         self.assertEqual(settings.prerequisites["ConsumerJob"], ("MiddleJob", "batch/dummy-output"))
-        self.assertEqual(settings.spark_workers, 3)
+        self.assertEqual(settings.provisioning_max_parallelism, 3)
+        self.assertEqual(settings.execution_max_parallelism, 5)
         self.assertEqual(
             (settings.network_timeout, settings.download_timeout, settings.jdk_install_timeout,
              settings.jdk_version_timeout, settings.job_timeout, settings.process_shutdown_timeout),
@@ -81,7 +85,7 @@ class SettingsTests(unittest.TestCase):
             load_settings(self.path)
 
     def test_missing_and_non_table_sections_keep_validation_errors(self) -> None:
-        for name in ("java_versions", "apps", "prerequisites", "timeouts", "provisioning"):
+        for name in ("java_versions", "apps", "prerequisites", "timeouts", "provisioning", "execution"):
             for replacement in ("[unused]", f"[[{name}]]"):
                 with self.subTest(section=name, replacement=replacement):
                     self.path.write_text(CONFIG.replace(f"[{name}]", replacement), encoding="utf-8")
@@ -136,20 +140,22 @@ class SettingsTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "timeouts.job must be a positive integer"):
             load_settings(self.path)
 
-    def test_spark_worker_count_must_be_positive_integer(self) -> None:
-        for value in ("0", "-1", "true", "false", "1.5", '"3"'):
-            with self.subTest(value=value):
-                self.path.write_text(CONFIG.replace("spark_workers = 3", f"spark_workers = {value}"), encoding="utf-8")
-                with self.assertRaisesRegex(ValueError, "provisioning.spark_workers must be a positive integer"):
-                    load_settings(self.path)
-        self.path.write_text(CONFIG.replace("spark_workers = 3\n", ""), encoding="utf-8")
-        with self.assertRaisesRegex(ValueError, "provisioning.spark_workers must be a positive integer"):
-            load_settings(self.path)
+    def test_parallelism_limits_must_be_positive_integers(self) -> None:
+        for section, setting in (("provisioning", "max_parallelism = 3"), ("execution", "max_parallelism = 5")):
+            for value in ("0", "-1", "true", "false", "1.5", '"3"'):
+                with self.subTest(section=section, value=value):
+                    self.path.write_text(CONFIG.replace(setting, f"max_parallelism = {value}"), encoding="utf-8")
+                    with self.assertRaisesRegex(ValueError, f"{section}.max_parallelism must be a positive integer"):
+                        load_settings(self.path)
+            self.path.write_text(CONFIG.replace(setting + "\n", ""), encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, f"{section}.max_parallelism must be a positive integer"):
+                load_settings(self.path)
 
     def test_runner_uses_configured_timeout_and_selects_all_required_producers(self) -> None:
         settings = load_settings(self.path)
-        for arguments, expected_timeout in (([], 17), (["--timeout", "23"], 23)):
+        for arguments, expected_timeout, expected_workers in (([], 17, 3), (["--timeout", "23", "--workers", "2"], 23, 2)):
             with self.subTest(arguments=arguments), patch.object(runner, "SETTINGS", settings), \
+                    patch.object(runner, "execution_workers", return_value=(3, "dummy host", "dummy reason")) as sizing, \
                     patch.object(runner, "APPS", settings.apps), \
                     patch.object(runner, "PREREQUISITES", settings.prerequisites), \
                     patch.object(runner, "load_configurations", return_value=[]), \
@@ -162,6 +168,8 @@ class SettingsTests(unittest.TestCase):
                 self.assertEqual(runner.main(), 0)
             self.assertEqual(suite.call_args.args[2], ["ProducerJob", "MiddleJob", "ConsumerJob"])
             self.assertEqual(suite.call_args.args[3], expected_timeout)
+            self.assertEqual(suite.call_args.args[4], expected_workers)
+            self.assertEqual([call.args for call in sizing.call_args_list], [] if "--workers" in arguments else [(5,)])
 
 
 if __name__ == "__main__":

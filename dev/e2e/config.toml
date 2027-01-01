@@ -35,8 +35,13 @@ Example4RDDJob = ["Example2Job", "batch/job2_stage2_results"]
 OtherJob = ["JansBeerJob", "batchWithDependencies/beerConsCtl"]
 MareksJob = ["JansBeerJob", "batchWithDependencies/beerConsCtl"]
 
+# Upper limit on Spark runtimes downloaded, extracted and verified at once; the host's CPUs may lower it.
 [provisioning]
-spark_workers = 3
+max_parallelism = 6
+
+# Upper limit on configurations tested at once; the host's CPUs and memory may lower it.
+[execution]
+max_parallelism = 8
 
 # All timeouts are in seconds.
 [timeouts]
