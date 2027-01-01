@@ -383,7 +383,14 @@ def prepare(dist: Path, cache: Path, spark_selector: str, scala_selector: str) -
                 if len(scala_libraries) != 1 or not scala_libraries[0].name.startswith(f"scala-library-{scala}."):
                     raise ValueError("Downloaded Spark Scala binary does not match selection")
                 java = java_homes[java_major]
-                configuration_id = f"spark-{version}-scala-{scala}-{row['archive'].split('-bin-', 1)[1].removesuffix('.tgz')}"
+                bundle_name = BUNDLE_NAME.fullmatch(Path(row["bundle"]).name)
+                if not bundle_name:
+                    raise ValueError(f"Invalid supplied bundle name: {row['bundle']}")
+                agent_version = bundle_name[3]
+                configuration_id = (
+                    f"spark-{version}-scala-{scala}-agent-{agent_version}-"
+                    f"{row['archive'].split('-bin-', 1)[1].removesuffix('.tgz')}"
+                )
                 configuration = {
                     "id": configuration_id, "spark_version": version, "java_major": java_major,
                     "spark_home": str(spark), "java_home": str(java),

@@ -228,6 +228,26 @@ class BootstrapTests(unittest.TestCase):
         self.assertEqual(len(manifest["downloads"]), 3)
         self.assertFalse(list(self.cache.rglob("*.partial")))
 
+    def test_multiple_bundle_versions_for_same_distribution_get_unique_configuration_ids(self) -> None:
+        original = self.rows[0]
+        bundle = self.dist / "spark-3.5-spline-agent-bundle_2.13-2.0.jar"
+        examples = self.dist / "examples_2.13-2.0.jar"
+        bundle.write_bytes(b"synthetic bundle version two")
+        examples.write_bytes(b"synthetic examples version two")
+        self.rows.append({**original, "bundle": str(bundle), "examples": str(examples)})
+
+        path = prepare(self.dist, self.cache, "3.5", "2.13")
+
+        configurations = load_configurations(path)
+        self.assertEqual(len(configurations), 2)
+        self.assertEqual(len({config.id for config in configurations}), 2)
+        self.assertEqual(
+            {config.bundle.name for config in configurations},
+            {Path(original["bundle"]).name, bundle.name},
+        )
+        self.assertIn("agent-1.0-", configurations[0].id)
+        self.assertIn("agent-2.0-", configurations[1].id)
+
     def test_interactive_preparation_renders_distribution_progress_bar(self) -> None:
         output = io.StringIO()
         console = RichConsole(file=output, force_terminal=True, width=120)
