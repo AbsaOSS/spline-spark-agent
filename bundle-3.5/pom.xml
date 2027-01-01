@@ -987,7 +987,7 @@
                 <groupId>org.apache.hive</groupId>
                 <artifactId>hive-llap-common</artifactId>
                 <scope>provided</scope>
-                <version>2.3.9</version>
+                <version>4.0.0</version>
             </dependency>
             <dependency>
                 <groupId>org.apache.hive</groupId>
