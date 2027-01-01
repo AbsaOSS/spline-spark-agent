@@ -40,6 +40,10 @@ configuration/provenance in the user cache, not a Spark test result.
 - Reconcile the requested scope with the frozen inventory and recorded slots.
   Classify each expected slot as executed, failed, blocked or not attempted;
   absence is never a pass.
+- A run on a macOS ARM64 host leaves out Spark 2.2 and 2.3 by design
+  ([README](README.md#apple-silicon-limitation)). Classify their inventory
+  rows as not attempted and report the coverage gap; they are neither passes
+  nor failures.
 - Treat coverage as the supplied bundle/ready-to-use Hadoop-bundled distribution
   inventory, not every supported agent Spark/Scala pair. SDKMAN JDK preparation
   is sequential, Spark provisioning is concurrent, configurations are tested

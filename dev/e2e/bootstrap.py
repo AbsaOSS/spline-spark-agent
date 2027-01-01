@@ -21,6 +21,7 @@ import fcntl
 import hashlib
 import json
 import os
+import platform
 import re
 import shutil
 import sys
@@ -51,6 +52,8 @@ HERE = Path(__file__).resolve().parent
 NETWORK_TIMEOUT = SETTINGS.network_timeout
 DOWNLOAD_TIMEOUT = SETTINGS.download_timeout
 PARTIAL_SUFFIX = ".partial"
+# Spark 2.2/2.3 ship snappy-java 1.1.2.6, which has no macOS aarch64 native library (#963)
+APPLE_SILICON_UNSUPPORTED_SPARK = frozenset({"2.2", "2.3"})
 
 
 def digest_file(path: Path, algorithm: str) -> str:
@@ -63,6 +66,24 @@ def java_major_for_spark(version: str) -> int:
     if major == 2:
         return 8
     return 11 if (major, minor) <= (3, 2) else 17
+
+
+def exclude_unsupported_on_host(rows: list[dict]) -> list[dict]:
+    if (platform.system(), platform.machine()) != ("Darwin", "arm64"):
+        return rows
+    supported = []
+    for row in rows:
+        if row["spark_version"].rsplit(".", 1)[0] not in APPLE_SILICON_UNSUPPORTED_SPARK:
+            supported.append(row)
+            continue
+        print(
+            f"Skipping Spark {row['spark_version']} / Scala {row['scala_binary']} ({row['archive']}): "
+            "its Snappy has no Apple silicon native library (#963)",
+            file=sys.stderr, flush=True,
+        )
+    if not supported:
+        raise ValueError("Selected Spark versions are not supported on Apple silicon (#963); see dev/e2e/README.md")
+    return supported
 
 
 def atomic_json(path: Path, value: object) -> None:
@@ -289,7 +310,7 @@ def prepare(dist: Path, cache: Path, spark_selector: str, scala_selector: str) -
     dist = dist.resolve()
     cache = cache.resolve()
     with locked_cache(cache) as store:
-        rows = select_distributions(store.inventory(dist), spark_selector, scala_selector)
+        rows = exclude_unsupported_on_host(select_distributions(store.inventory(dist), spark_selector, scala_selector))
         for row in rows:
             for key in ("bundle", "examples"):
                 if not Path(row[key]).is_file():
