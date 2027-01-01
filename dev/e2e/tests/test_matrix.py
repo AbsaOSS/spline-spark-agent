@@ -13,7 +13,7 @@
 # limitations under the License.
 
 import json
-import subprocess
+import subprocess  # nosec B404
 import sys
 import tempfile
 import unittest
@@ -66,7 +66,7 @@ class SelectorTests(unittest.TestCase):
     def test_make_without_selectors_prints_usage_without_starting_python(self) -> None:
         for empty in ("", " "):
             with self.subTest(selector=empty):
-                result = subprocess.run(
+                result = subprocess.run(  # nosec B603
                     ["make", "--no-print-directory", "e2e", f"SPARK={empty}", f"SCALA={empty}", "E2E_PYTHON=/missing/e2e-python"],
                     cwd=Path(__file__).resolve().parents[3], check=True, capture_output=True, text=True,
                 )
@@ -90,7 +90,7 @@ class SelectorTests(unittest.TestCase):
                 ("e2e:self-test", "self-test", "3.2-3.5", "2.12, 2.13"),
             ):
                 with self.subTest(target=target):
-                    result = subprocess.run(
+                    result = subprocess.run(  # nosec B603
                         ["make", "--no-print-directory", target, f"E2E_PYTHON={interpreter}", "SPARK=3.2-3.5", "SCALA=2.12, 2.13"],
                         cwd=Path(__file__).resolve().parents[3], check=True, capture_output=True, text=True,
                     )

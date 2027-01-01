@@ -14,6 +14,8 @@ See the License for the specific language governing permissions and
 limitations under the License.
 -->
 
+<!-- markdownlint-disable-file MD043 -->
+
 # Real-Spark bundle smoke tests
 
 This harness submits the supplied compiled examples to real local Apache Spark

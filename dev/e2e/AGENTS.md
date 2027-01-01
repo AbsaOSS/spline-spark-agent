@@ -14,6 +14,8 @@ See the License for the specific language governing permissions and
 limitations under the License.
 -->
 
+<!-- markdownlint-disable-file MD043 -->
+
 # E2E result analysis
 
 Use [README.md](README.md) for harness commands, setup and result formats.

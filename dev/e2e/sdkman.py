@@ -19,7 +19,7 @@ import os
 import re
 import shutil
 import signal
-import subprocess
+import subprocess  # nosec B404
 import sys
 import tempfile
 from pathlib import Path
@@ -87,7 +87,7 @@ class Sdkman:
                        for tool in ("java", "javac", "jar")):
                 raise ValueError(f"SDKMAN Java {version} is not a full executable JDK: {home}")
             try:
-                result = subprocess.run(
+                result = subprocess.run(  # nosec B603
                     [str(home / "bin/java"), "-version"], env={"PATH": os.defpath, "LANG": "C"},
                     capture_output=True, text=True, timeout=SETTINGS.jdk_version_timeout,
                 )
@@ -106,7 +106,7 @@ class Sdkman:
             "PATH": os.defpath + ":/opt/homebrew/bin:/usr/local/bin",
             "LANG": "en_US.UTF-8", "PAGER": "cat",
         }
-        with subprocess.Popen(
+        with subprocess.Popen(  # nosec B603
             ["bash", "--noprofile", "--norc", "-c", INSTALL_SCRIPT, "spline-sdkman", str(self.init), version],
             env=environment, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT, text=True, start_new_session=True,

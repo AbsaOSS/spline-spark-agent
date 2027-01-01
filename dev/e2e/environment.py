@@ -18,7 +18,7 @@ import os
 import platform
 import re
 import shutil
-import subprocess
+import subprocess  # nosec B404
 import sys
 import tarfile
 import tempfile
@@ -47,7 +47,7 @@ def python_command(cache: Path) -> str:
     for candidate in ("python3.13", "python3.12", "python3.11", sys.executable):
         executable = shutil.which(candidate)
         if executable:
-            result = subprocess.run(
+            result = subprocess.run(  # nosec B603
                 [executable, "-I", "-c", "import sys; print('%d.%d' % sys.version_info[:2])"],
                 check=True, capture_output=True, text=True,
             )
@@ -55,8 +55,8 @@ def python_command(cache: Path) -> str:
                 return executable
     uv = shutil.which("uv") or _download_uv(cache)
     environment = tool_environment(cache)
-    subprocess.run([uv, "python", "install", "3.13"], env=environment, check=True)
-    result = subprocess.run(
+    subprocess.run([uv, "python", "install", "3.13"], env=environment, check=True)  # nosec B603
+    result = subprocess.run(  # nosec B603
         [uv, "python", "find", "--managed-python", "3.13"],
         env=environment, check=True, capture_output=True, text=True,
     )
@@ -126,9 +126,9 @@ def main() -> int:
     try:
         os.close(descriptor)
         if not python.is_file():
-            subprocess.run([python_command(cache), "-m", "venv", str(venv)], env=tool_environment(cache), check=True)
+            subprocess.run([python_command(cache), "-m", "venv", str(venv)], env=tool_environment(cache), check=True)  # nosec B603
         if not ready.is_file() or ready.read_text(encoding="utf-8") != fingerprint:
-            subprocess.run([
+            subprocess.run([  # nosec B603
                 str(python), "-m", "pip", "--isolated", "install", "--disable-pip-version-check",
                 "-r", str(requirements),
             ], env=tool_environment(cache), check=True)
@@ -136,11 +136,11 @@ def main() -> int:
     finally:
         lock.unlink()
     if self_test:
-        return subprocess.call([
+        return subprocess.call([  # nosec B603
             str(python), "-m", "unittest", "discover",
             "-s", str(repo / "dev/e2e/tests"), "-v",
         ], cwd=repo)
-    return subprocess.call([str(python), str(repo / "dev/e2e/matrix.py"), *sys.argv[1:]])
+    return subprocess.call([str(python), str(repo / "dev/e2e/matrix.py"), *sys.argv[1:]])  # nosec B603
 
 
 if __name__ == "__main__":

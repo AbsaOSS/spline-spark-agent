@@ -20,7 +20,7 @@ import re
 import shlex
 import shutil
 import signal
-import subprocess
+import subprocess  # nosec B404
 import sys
 import time
 import zipfile
@@ -127,7 +127,7 @@ def launch(config: Configuration, directory: Path, command: list[str], work: Pat
     error: str | None = None
     try:
         with (directory / "stdout.log").open("wb") as out, (directory / "stderr.log").open("wb") as err:
-            process = subprocess.Popen(command, cwd=work, env=environment, stdout=out, stderr=err, start_new_session=True)
+            process = subprocess.Popen(command, cwd=work, env=environment, stdout=out, stderr=err, start_new_session=True)  # nosec B603
             save(directory / "process.json", {"pid": process.pid, "process_group": process.pid})
             try:
                 process.wait(timeout=timeout)

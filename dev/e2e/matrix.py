@@ -15,7 +15,7 @@
 import argparse
 import os
 import re
-import subprocess
+import subprocess  # nosec B404
 import sys
 import uuid
 from datetime import datetime, timezone
@@ -85,7 +85,7 @@ def main() -> int:
     stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
     output = args.output or repo / "dist/e2e-test-results" / f"matrix-{stamp}-{uuid.uuid4().hex[:8]}"
     print(f"Evidence and Word report: {output}", flush=True)
-    return subprocess.call([
+    return subprocess.call([  # nosec B603
         sys.executable, str(repo / "dev/e2e/run.py"), "run",
         "--config", str(config), "--output", str(output),
     ])

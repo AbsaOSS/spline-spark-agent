@@ -1,3 +1,5 @@
+<!-- markdownlint-disable-file MD043 -->
+
 # Spline examples
 
 ## Automated real-Spark smoke tests
