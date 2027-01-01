@@ -1365,7 +1365,7 @@
                 <groupId>org.apache.mesos</groupId>
                 <artifactId>mesos</artifactId>
                 <scope>provided</scope>
-                <version>1.4.3</version>
+                <version>1.6.2</version>
                 <classifier>shaded-protobuf</classifier>
             </dependency>
             <dependency>
