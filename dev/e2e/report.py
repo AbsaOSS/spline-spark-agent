@@ -21,6 +21,41 @@ from collections import Counter, defaultdict
 from pathlib import Path
 
 
+NORMAL_STYLE = "Normal"
+TITLE_STYLE = "Title"
+HEADING_1_STYLE = "Heading 1"
+HEADING_2_STYLE = "Heading 2"
+HEADING_3_STYLE = "Heading 3"
+HEADING_4_STYLE = "Heading 4"
+OVERVIEW_TEXT_STYLE = "Overview Text"
+OVERVIEW_HEADING_STYLE = "Overview Heading"
+INLINE_CODE_STYLE = "Inline Code"
+CODE_BLOCK_STYLE = "Code Block"
+TABLE_STYLE = "Light Shading Accent 1"
+
+BODY_FONT = "Arial"
+CODE_FONT = "Courier New"
+
+BODY_TEXT_COLOR = "263445"
+TITLE_TEXT_COLOR = "142C47"
+HEADING_1_TEXT_COLOR = "173B60"
+HEADING_2_TEXT_COLOR = "245578"
+HEADING_3_TEXT_COLOR = "2D5268"
+HEADING_4_TEXT_COLOR = "466378"
+INLINE_CODE_TEXT_COLOR = "174E72"
+CODE_BLOCK_TEXT_COLOR = "EDF2F7"
+CODE_OPTION_TEXT_COLOR = "8ED0F9"
+
+CODE_BLOCK_FILL_COLOR = "202C3A"
+TABLE_HEADER_FILL_COLOR = "DBE7F1"
+TABLE_ALTERNATE_ROW_FILL_COLOR = "F3F7FA"
+TABLE_ROW_FILL_COLOR = "FFFFFF"
+PASS_FILL_COLOR = "D9EEDC"
+WARNING_FILL_COLOR = "FFF0C2"
+FAIL_FILL_COLOR = "F8DADA"
+BLOCKED_FILL_COLOR = "E3E8ED"
+
+
 def configure_document(document: object) -> None:
     from docx.enum.section import WD_ORIENT
     from docx.enum.style import WD_STYLE_TYPE
@@ -40,22 +75,22 @@ def configure_document(document: object) -> None:
     section.top_margin = section.bottom_margin = Inches(0.65)
 
     styles = document.styles
-    normal = styles["Normal"]
-    set_font(normal, "Arial")
+    normal = styles[NORMAL_STYLE]
+    set_font(normal, BODY_FONT)
     normal.font.size = Pt(10)
-    normal.font.color.rgb = RGBColor.from_string("263445")
+    normal.font.color.rgb = RGBColor.from_string(BODY_TEXT_COLOR)
     normal.paragraph_format.space_after = Pt(6)
     normal.paragraph_format.line_spacing = 1.12
 
     for name, size, color, before, after in (
-        ("Title", 25, "142C47", 0, 12),
-        ("Heading 1", 18, "173B60", 18, 8),
-        ("Heading 2", 14, "245578", 14, 6),
-        ("Heading 3", 11.5, "2D5268", 10, 4),
-        ("Heading 4", 10, "466378", 8, 3),
+        (TITLE_STYLE, 25, TITLE_TEXT_COLOR, 0, 12),
+        (HEADING_1_STYLE, 18, HEADING_1_TEXT_COLOR, 18, 8),
+        (HEADING_2_STYLE, 14, HEADING_2_TEXT_COLOR, 14, 6),
+        (HEADING_3_STYLE, 11.5, HEADING_3_TEXT_COLOR, 10, 4),
+        (HEADING_4_STYLE, 10, HEADING_4_TEXT_COLOR, 8, 3),
     ):
         style = styles[name]
-        set_font(style, "Arial")
+        set_font(style, BODY_FONT)
         style.font.size = Pt(size)
         style.font.bold = True
         style.font.color.rgb = RGBColor.from_string(color)
@@ -63,31 +98,31 @@ def configure_document(document: object) -> None:
         style.paragraph_format.space_after = Pt(after)
         style.paragraph_format.keep_with_next = True
 
-    styles["Heading 1"].paragraph_format.page_break_before = True
+    styles[HEADING_1_STYLE].paragraph_format.page_break_before = True
 
-    overview = styles.add_style("Overview Text", WD_STYLE_TYPE.PARAGRAPH)
+    overview = styles.add_style(OVERVIEW_TEXT_STYLE, WD_STYLE_TYPE.PARAGRAPH)
     overview.base_style = normal
     overview.font.size = Pt(9.5)
     overview.paragraph_format.space_after = Pt(4)
     overview.paragraph_format.line_spacing = 1.05
 
-    overview_heading = styles.add_style("Overview Heading", WD_STYLE_TYPE.PARAGRAPH)
-    overview_heading.base_style = styles["Heading 1"]
+    overview_heading = styles.add_style(OVERVIEW_HEADING_STYLE, WD_STYLE_TYPE.PARAGRAPH)
+    overview_heading.base_style = styles[HEADING_1_STYLE]
     overview_heading.font.size = Pt(14)
     overview_heading.paragraph_format.page_break_before = False
     overview_heading.paragraph_format.space_before = Pt(10)
     overview_heading.paragraph_format.space_after = Pt(4)
 
-    inline = styles.add_style("Spline Code", WD_STYLE_TYPE.CHARACTER)
-    set_font(inline, "Courier New")
+    inline = styles.add_style(INLINE_CODE_STYLE, WD_STYLE_TYPE.CHARACTER)
+    set_font(inline, CODE_FONT)
     inline.font.size = Pt(9)
-    inline.font.color.rgb = RGBColor.from_string("174E72")
+    inline.font.color.rgb = RGBColor.from_string(INLINE_CODE_TEXT_COLOR)
 
-    block = styles.add_style("Spline Code Block", WD_STYLE_TYPE.PARAGRAPH)
+    block = styles.add_style(CODE_BLOCK_STYLE, WD_STYLE_TYPE.PARAGRAPH)
     block.base_style = normal
-    set_font(block, "Courier New")
+    set_font(block, CODE_FONT)
     block.font.size = Pt(9)
-    block.font.color.rgb = RGBColor.from_string("EDF2F7")
+    block.font.color.rgb = RGBColor.from_string(CODE_BLOCK_TEXT_COLOR)
     block.paragraph_format.left_indent = Inches(0.16)
     block.paragraph_format.right_indent = Inches(0.16)
     block.paragraph_format.space_before = Pt(5)
@@ -98,10 +133,11 @@ def configure_document(document: object) -> None:
 def add_inline_code(document: object, label: str, value: str) -> None:
     paragraph = document.add_paragraph()
     paragraph.add_run(label).bold = True
-    paragraph.add_run(value, style="Spline Code")
+    paragraph.add_run(value, style=INLINE_CODE_STYLE)
 
 
 def format_command(argv: list[str]) -> str:
+    """Format recorded arguments as escaped POSIX text for display, not execution."""
     groups: list[list[str]] = []
     for argument in argv:
         if not groups or argument.startswith("--"):
@@ -116,15 +152,15 @@ def add_code_block(document: object, text: str) -> None:
     from docx.oxml.ns import qn
     from docx.shared import RGBColor
 
-    paragraph = document.add_paragraph(style="Spline Code Block")
+    paragraph = document.add_paragraph(style=CODE_BLOCK_STYLE)
     shading = OxmlElement("w:shd")
-    shading.set(qn("w:fill"), "202C3A")
+    shading.set(qn("w:fill"), CODE_BLOCK_FILL_COLOR)
     paragraph._p.get_or_add_pPr().append(shading)
     position = 0
     for match in re.finditer(r"(?<!\S)--[a-zA-Z][a-zA-Z0-9-]*", text):
         paragraph.add_run(text[position:match.start()])
         option = paragraph.add_run(match.group())
-        option.font.color.rgb = RGBColor.from_string("8ED0F9")
+        option.font.color.rgb = RGBColor.from_string(CODE_OPTION_TEXT_COLOR)
         position = match.end()
     paragraph.add_run(text[position:])
 
@@ -176,7 +212,7 @@ def add_table(
     from docx.shared import Inches, Pt
 
     table = document.add_table(rows=1, cols=len(headers))
-    table.style = "Light Shading Accent 1"
+    table.style = TABLE_STYLE
     table.autofit = False
     for column, width in zip(table.columns, widths):
         column.width = Inches(width)
@@ -190,18 +226,23 @@ def add_table(
     for row_index, row in enumerate(table.rows):
         for column_index, cell in enumerate(row.cells):
             cell.width = Inches(widths[column_index])
-            fill = "DBE7F1" if row_index == 0 else ("F3F7FA" if row_index % 2 == 0 else "FFFFFF")
+            fill = TABLE_HEADER_FILL_COLOR if row_index == 0 else (
+                TABLE_ALTERNATE_ROW_FILL_COLOR if row_index % 2 == 0 else TABLE_ROW_FILL_COLOR
+            )
             if row_index > 0 and column_index in status_columns:
                 status = status_columns[column_index]
                 value = cell.text.strip()
                 if status == "verdict":
                     fill = {
-                        "PASS": "D9EEDC", "PASSED": "D9EEDC",
-                        "WARN": "FFF0C2", "WARNING": "FFF0C2", "WARNINGS": "FFF0C2",
-                        "FAIL": "F8DADA", "FAILED": "F8DADA", "BLOCKED": "E3E8ED",
+                        "PASS": PASS_FILL_COLOR, "PASSED": PASS_FILL_COLOR,
+                        "WARN": WARNING_FILL_COLOR, "WARNING": WARNING_FILL_COLOR, "WARNINGS": WARNING_FILL_COLOR,
+                        "FAIL": FAIL_FILL_COLOR, "FAILED": FAIL_FILL_COLOR, "BLOCKED": BLOCKED_FILL_COLOR,
                     }.get(value.upper(), fill)
                 elif value.isdigit() and int(value) > 0:
-                    fill = {"passed": "D9EEDC", "warnings": "FFF0C2", "failed": "F8DADA", "blocked": "E3E8ED"}[status]
+                    fill = {
+                        "passed": PASS_FILL_COLOR, "warnings": WARNING_FILL_COLOR,
+                        "failed": FAIL_FILL_COLOR, "blocked": BLOCKED_FILL_COLOR,
+                    }[status]
             shading = OxmlElement("w:shd")
             shading.set(qn("w:fill"), fill)
             cell._tc.get_or_add_tcPr().append(shading)
@@ -213,7 +254,7 @@ def add_table(
                     if row_index == 0:
                         run.bold = True
                     elif column_index in code_columns:
-                        run.font.name = "Courier New"
+                        run.font.name = CODE_FONT
                         run.font.size = Pt(8)
 
 
@@ -240,18 +281,18 @@ def generate_report(roots: list[Path], destination: Path) -> None:
         + ". Current PASS criteria cover successful execution and structural lineage with correlated events, "
         "not application results or lineage semantics; historical attempts retain their recorded verdicts. "
         "Inspect warnings for incomplete metadata features.",
-        style="Overview Text",
+        style=OVERVIEW_TEXT_STYLE,
     )
     document.add_paragraph(
         "Only listed configurations and apps are accounted for. Blocked/not-executed slots and untested combinations are not passes. "
         "The latest supplied attempt determines each result.",
-        style="Overview Text",
+        style=OVERVIEW_TEXT_STYLE,
     )
     bundles: dict[str, list[dict]] = defaultdict(list)
     for config in summary["configurations"]:
         bundles[config["bundle"]].append(config)
-    document.add_paragraph("Bundle summary", style="Overview Heading")
-    document.add_paragraph("Warnings count affected slots and may overlap with other outcomes.", style="Overview Text")
+    document.add_paragraph("Bundle summary", style=OVERVIEW_HEADING_STYLE)
+    document.add_paragraph("Warnings count affected slots and may overlap with other outcomes.", style=OVERVIEW_TEXT_STYLE)
     bundle_rows = []
     for bundle, configurations in bundles.items():
         ids = {config["id"] for config in configurations}
@@ -266,7 +307,7 @@ def generate_report(roots: list[Path], destination: Path) -> None:
         document, ["Bundle", "Configs", "Passed", "Warnings", "Failed", "Blocked"], bundle_rows, (0,),
         (2.65, 0.75, 0.8, 1.0, 0.8, 0.9), {2: "passed", 3: "warnings", 4: "failed", 5: "blocked"},
     )
-    document.add_paragraph("Distribution summary", style="Overview Heading")
+    document.add_paragraph("Distribution summary", style=OVERVIEW_HEADING_STYLE)
     add_table(document, ["Configuration", "Spark / Scala / Hadoop", "Java vendor / full runtime / architecture"], [
         [
             config["id"],
@@ -313,7 +354,7 @@ def generate_report(roots: list[Path], destination: Path) -> None:
                 command_file = Path(latest["evidence"]) / "command.json" if latest.get("evidence") else None
                 if command_file and command_file.exists():
                     command = json.loads(command_file.read_text(encoding="utf-8"))
-                    document.add_paragraph("Command", style="Heading 4")
+                    document.add_paragraph("Command", style=HEADING_4_STYLE)
                     add_code_block(document, format_command(command["argv"]))
     document.add_heading("Cross-configuration comparison", 1)
     document.add_paragraph(

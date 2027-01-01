@@ -68,6 +68,35 @@ class CachePathTests(unittest.TestCase):
 
 
 class EnvironmentTests(unittest.TestCase):
+    def test_self_test_rejects_extra_arguments_before_preparing_environment(self) -> None:
+        for arguments in (
+            ["-s", "/dummy/tests"], ["--start-directory=/dummy/tests"], ["-s/dummy/tests"],
+            ["-t", "/dummy"], ["--top-level-directory=/dummy"], ["-t/dummy"],
+            ["-k", "dummy"], ["dummy; value"],
+        ):
+            with self.subTest(arguments=arguments):
+                with patch.object(sys, "argv", ["environment.py", "self-test", *arguments]), patch("environment.cache_path") as cache, patch("environment.subprocess.run") as install, patch("environment.subprocess.call") as launch:
+                    with self.assertRaisesRegex(ValueError, "self-test does not accept additional arguments"):
+                        main()
+                cache.assert_not_called()
+                install.assert_not_called()
+                launch.assert_not_called()
+
+    def test_matrix_arguments_are_forwarded_literally_after_fixed_script(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            cache = Path(temporary).resolve()
+            python = cache / "venv/bin/python"
+            python.parent.mkdir(parents=True)
+            python.touch()
+            repo = Path(__file__).resolve().parents[3]
+            requirements = repo / "dev/e2e/requirements.txt"
+            (cache / "venv/requirements.sha256").write_text(hashlib.sha256(requirements.read_bytes()).hexdigest())
+            arguments = ["run", "--output", "/dummy/path with spaces; $(dummy)", "--app", "DummyApp"]
+            with patch.dict("os.environ", {"E2E_CACHE": str(cache)}), patch.object(sys, "argv", ["environment.py", *arguments]), patch("environment.subprocess.run") as install, patch("environment.subprocess.call", return_value=2) as launch:
+                self.assertEqual(main(), 2)
+            install.assert_not_called()
+            launch.assert_called_once_with([str(python), str(repo / "dev/e2e/matrix.py"), *arguments])
+
     def test_self_test_runs_unittest_without_runtime_preparation_and_preserves_exit_code(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             cache = Path(temporary).resolve()

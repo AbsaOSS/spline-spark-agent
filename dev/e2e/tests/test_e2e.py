@@ -421,7 +421,11 @@ class ReportTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
             evidence = root / "evidence"
-            command = ["/opt/spark path/bin/spark-submit", "--conf", "key=it's a value", "--class", "example.App", "/tmp/app.jar"]
+            command = [
+                "/opt/spark path/bin/spark-submit", "--conf", "key=it's a value",
+                "--conf", "dummy=$(dummy); `dummy`", "--class", "example.App",
+                "/dummy/app.jar", "--dummy-option", "line\nvalue", "",
+            ]
             save(evidence / "command.json", {"argv": command})
             save(root / "results.json", {"configurations": [{
                 "id": "spark-test", "bundle": "/dummy/bundle.jar", "spark_version": "3.5.10", "scala_binary": "2.13",
@@ -434,10 +438,10 @@ class ReportTests(unittest.TestCase):
             report = root / "styled.docx"
             generate_report([root], report)
             document = Document(report)
-            code = next(paragraph for paragraph in document.paragraphs if paragraph.style.name == "Spline Code Block")
+            code = next(paragraph for paragraph in document.paragraphs if paragraph.style.name == "Code Block")
             self.assertEqual(shlex.split(code.text.replace("\\\n", " ")), command)
             self.assertEqual(code._p.pPr.find(qn("w:shd")).get(qn("w:fill")), "202C3A")
-            self.assertEqual(document.styles["Spline Code Block"].font.name, "Courier New")
+            self.assertEqual(document.styles["Code Block"].font.name, "Courier New")
             self.assertEqual(document.styles["Normal"].font.name, "Arial")
             self.assertEqual(document.sections[0].orientation, WD_ORIENT.PORTRAIT)
             self.assertLess(document.sections[0].page_width, document.sections[0].page_height)
@@ -459,7 +463,7 @@ class ReportTests(unittest.TestCase):
             self.assertTrue(all(not text.startswith("SHA-256: ") for text in texts[:appendix_index]))
             self.assertIn("SHA-256: abcd", texts[appendix_index:])
             evidence_paragraph = next(paragraph for paragraph in document.paragraphs if paragraph.text.startswith("Evidence: "))
-            self.assertEqual(evidence_paragraph.runs[-1].style.name, "Spline Code")
+            self.assertEqual(evidence_paragraph.runs[-1].style.name, "Inline Code")
 
     def test_summary_colors_verdicts_and_warning_counts_without_hiding_blocked(self) -> None:
         from docx import Document

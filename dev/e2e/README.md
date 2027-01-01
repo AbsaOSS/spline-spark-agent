@@ -328,6 +328,9 @@ launches Spark jobs; selecting `Example4RDDJob` also runs its required producer
 make e2e:self-test
 ```
 
+The self-test entry point accepts no additional arguments; test discovery stays
+confined to the repository's harness tests.
+
 This prepares only the cache-local Python environment and test dependencies if
 needed. It does not require `e2e:init`, built JARs or a JDK, and does not
 download Spark distributions or submit jobs. It respects `E2E_CACHE` and fails

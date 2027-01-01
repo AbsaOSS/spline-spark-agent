@@ -100,6 +100,9 @@ def python_command(cache: Path) -> str:
 
 
 def main() -> int:
+    self_test = sys.argv[1:2] == ["self-test"]
+    if self_test and len(sys.argv) != 2:
+        raise ValueError("self-test does not accept additional arguments")
     cache = cache_path().resolve()
     cache.mkdir(parents=True, exist_ok=True)
     repo = Path(__file__).resolve().parents[2]
@@ -125,10 +128,10 @@ def main() -> int:
             ready.write_text(fingerprint, encoding="utf-8")
     finally:
         lock.unlink()
-    if sys.argv[1:2] == ["self-test"]:
+    if self_test:
         return subprocess.call([
             str(python), "-m", "unittest", "discover",
-            "-s", str(repo / "dev/e2e/tests"), "-v", *sys.argv[2:],
+            "-s", str(repo / "dev/e2e/tests"), "-v",
         ], cwd=repo)
     return subprocess.call([str(python), str(repo / "dev/e2e/matrix.py"), *sys.argv[1:]])
 
