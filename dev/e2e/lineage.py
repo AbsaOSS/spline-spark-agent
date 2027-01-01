@@ -123,5 +123,19 @@ def _validate_operations(reads: list[dict], write: dict, operations: list[dict],
         anomalies.append("Missing or duplicate operation IDs")
     if any(child not in operation_ids for operation in operations for child in operation.get("childIds", [])):
         anomalies.append("Dangling immediate operation reference")
-    if any(not read.get("inputSources") or not all(read["inputSources"]) for read in reads):
-        anomalies.append("Empty read source")
+    if not all(names_its_sources(read) for read in reads):
+        anomalies.append("Empty or malformed read source")
+
+
+def read_sources(read: dict) -> list[str]:
+    """List the source URIs that a read names, leaving out missing and malformed entries."""
+    sources = read.get("inputSources")
+    if not isinstance(sources, list):
+        return []
+    return [source for source in sources if source and isinstance(source, str)]
+
+
+def names_its_sources(read: dict) -> bool:
+    """Tell whether a read names its sources as the producer API requires: a non-empty list of non-empty strings."""
+    sources = read_sources(read)
+    return bool(sources) and sources == read.get("inputSources")

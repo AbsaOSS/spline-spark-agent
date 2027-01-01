@@ -93,9 +93,19 @@ class LineageSummaryTests(unittest.TestCase):
             "Missing write destination",
             "Missing or duplicate operation IDs",
             "Dangling immediate operation reference",
-            "Empty read source",
+            "Empty or malformed read source",
         ])
         self.assertEqual(len(metrics["plan_summaries"]), 1)
+
+    def test_read_sources_must_be_a_list_of_strings(self) -> None:
+        for sources in ("dummy://input", [42], ["dummy://input", 7], {"dummy://input": 1}, 42, None, []):
+            with self.subTest(sources=sources):
+                plan = copy.deepcopy(self.plan)
+                plan["operations"]["reads"][0]["inputSources"] = sources
+                entities, errors = capture_entities([plan], [{"planId": "dummy-plan"}])
+                metrics = summarize(entities, errors)
+                self.assertEqual(metrics["anomalies"], ["Empty or malformed read source"])
+                self.assertEqual(len(metrics["plan_summaries"]), 1)
 
     def test_only_successful_events_satisfy_each_plans_correlation(self) -> None:
         other_plan = {**self.plan, "id": "other-plan"}

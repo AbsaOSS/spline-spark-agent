@@ -520,22 +520,39 @@ class ReportTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
             plan = {
-                "write": {"outputSource": "file:/dummy/output", "append": False},
+                "write": {"outputSource": "file:/dummy/output", "append": False, "extra": None},
                 "reads": [{"inputSources": None}, {"inputSources": [None, "file:/dummy/input.csv", ""]}, {}],
             }
             save(root / "results.json", {"configurations": [{
                 "id": "dummy", "bundle": "/dummy/bundle.jar", "spark_version": "3.5.10", "scala_binary": "2.13",
                 "slots": [{
-                    "app": "UnionJob", "verdict": "FAIL", "failures": ["Empty read source"],
+                    "app": "UnionJob", "verdict": "FAIL", "failures": ["Empty or malformed read source"],
                     "metrics": {"plan_summaries": [plan]},
                 }],
             }]})
             report = root / "report.docx"
             generate_report([root], report)
             paragraphs = [paragraph.text for paragraph in Document(report).paragraphs]
-            self.assertIn("Empty read source", paragraphs)
+            self.assertIn("Empty or malformed read source", paragraphs)
             self.assertEqual([text for text in paragraphs if text.startswith("Source: ")], ["Source: file:/dummy/input.csv"])
             self.assertTrue(any(text.startswith("Reads: 3 operations, 1 distinct source URI(s).") for text in paragraphs))
+            self.assertIn("Not listed: missing or malformed sources of 3 read operation(s).", paragraphs)
+
+    def test_report_compares_sizes_only_of_passing_slots_that_recorded_one(self) -> None:
+        from docx import Document
+
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            recorded = ({"metrics": {"compact_json_bytes": 100}}, {"metrics": {"compact_json_bytes": 300}},
+                        {}, {"metrics": None}, {"metrics": {"compact_json_bytes": None}})
+            save(root / "results.json", {"configurations": [{
+                "id": f"dummy-{number}", "bundle": "/dummy/bundle.jar", "spark_version": "3.5.10", "scala_binary": "2.13",
+                "slots": [{"app": "UnionJob", "verdict": "PASS", **fields}],
+            } for number, fields in enumerate(recorded)]})
+            report = root / "report.docx"
+            generate_report([root], report)
+            paragraphs = [paragraph.text for paragraph in Document(report).paragraphs]
+            self.assertIn("UnionJob: 2 passing configurations; compact JSON size range 100-300 bytes.", paragraphs)
 
     def test_report_formats_commands_as_copyable_code_and_preserves_heading_hierarchy(self) -> None:
         from docx import Document

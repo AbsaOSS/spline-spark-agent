@@ -21,6 +21,7 @@ from collections import Counter, defaultdict
 from pathlib import Path
 from typing import NamedTuple
 
+from lineage import names_its_sources, read_sources
 from terminal import path_link
 
 NORMAL_STYLE = "Normal"
@@ -212,11 +213,17 @@ def collect_results(roots: list[Path]) -> dict:
     return {"configurations": list(configurations.values()), "slots": slots}
 
 
+def recorded_metrics(result: dict) -> dict:
+    """Return the metrics that a slot result records, or none when they are missing or malformed."""
+    metrics = result.get("metrics")
+    return metrics if isinstance(metrics, dict) else {}
+
+
 def comparison_rows(slots: list[dict]) -> list[list[str]]:
     rows = []
     for slot in slots:
         latest = slot["latest"]
-        metrics = latest.get("metrics", {})
+        metrics = recorded_metrics(latest)
         counts = metrics.get("operations", {})
         rows.append([
             slot["configuration"], slot["app"], latest["verdict"], str(len(slot["attempts"])),
@@ -360,26 +367,23 @@ def add_overview(document: object, summary: dict, bundles: dict[str, list[dict]]
     ], (0,), (2.3, 1.7, 2.9), {})
 
 
-def read_sources(read: dict) -> list[str]:
-    """List the source URIs that a read names, leaving out missing and malformed entries."""
-    sources = read.get("inputSources")
-    if not isinstance(sources, list):
-        return []
-    return [source for source in sources if source and isinstance(source, str)]
-
-
 def add_plan_summary(document: object, plan: dict) -> None:
     write = plan["write"]
     reads = plan["reads"]
     sources = sorted({source for read in reads for source in read_sources(read)})
+    unnamed = sum(not names_its_sources(read) for read in reads)
+    extra = write.get("extra")
+    destination_type = extra.get("destinationType") if isinstance(extra, dict) else None
     document.add_paragraph(
         f"Reads: {len(reads)} operations, {len(sources)} distinct source URI(s). "
         f"Append: {write.get('append')}; "
-        f"type={write.get('extra', {}).get('destinationType')}."
+        f"type={destination_type}."
     )
     add_inline_code(document, "Write: ", str(write.get("outputSource")))
     for source in sources:
         add_inline_code(document, "Source: ", source)
+    if unnamed:
+        document.add_paragraph(f"Not listed: missing or malformed sources of {unnamed} read operation(s).")
 
 
 def add_slot_section(document: object, slot: dict) -> None:
@@ -390,7 +394,7 @@ def add_slot_section(document: object, slot: dict) -> None:
         if message:
             document.add_paragraph(message)
     add_inline_code(document, "Evidence: ", latest.get("evidence", latest["results_root"]))
-    for plan in latest.get("metrics", {}).get("plan_summaries", []):
+    for plan in recorded_metrics(latest).get("plan_summaries", []):
         add_plan_summary(document, plan)
     command_file = Path(latest["evidence"]) / "command.json" if latest.get("evidence") else None
     if command_file and command_file.exists():
@@ -426,7 +430,8 @@ def add_comparison_section(document: object, slots: list[dict]) -> None:
     )
     for app in sorted({slot["app"] for slot in slots}):
         samples = [slot for slot in slots if slot["app"] == app and slot["latest"]["verdict"] == "PASS"]
-        sizes = [slot["latest"]["metrics"]["compact_json_bytes"] for slot in samples]
+        recorded = [recorded_metrics(slot["latest"]).get("compact_json_bytes") for slot in samples]
+        sizes = [size for size in recorded if isinstance(size, int)]
         if len(sizes) > 1:
             document.add_paragraph(f"{app}: {len(sizes)} passing configurations; compact JSON size range {min(sizes)}-{max(sizes)} bytes.")
 

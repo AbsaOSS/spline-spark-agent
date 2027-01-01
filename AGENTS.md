@@ -63,6 +63,9 @@ as [dev/e2e/AGENTS.md](dev/e2e/AGENTS.md).
   (CodeRabbit and Copilot reviews)
 - Check supplied inputs after the selection is applied, so that an input the
   run does not use cannot fail it. (Copilot review)
+- When validating data, check each value's type as well as its presence; a
+  truthiness test accepts a string where a list is required.
+  (Copilot and CodeRabbit reviews)
 
 ## Python tests
 
