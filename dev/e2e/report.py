@@ -50,7 +50,7 @@ CODE_BLOCK_FILL_COLOR = "202C3A"
 TABLE_HEADER_FILL_COLOR = "DBE7F1"
 TABLE_ALTERNATE_ROW_FILL_COLOR = "F3F7FA"
 TABLE_ROW_FILL_COLOR = "FFFFFF"
-PASS_FILL_COLOR = "D9EEDC"
+SUCCESS_FILL_COLOR = "D9EEDC"
 WARNING_FILL_COLOR = "FFF0C2"
 FAIL_FILL_COLOR = "F8DADA"
 BLOCKED_FILL_COLOR = "E3E8ED"
@@ -215,13 +215,13 @@ def table_status_fill(value: str, status: str, fill: str) -> str:
     value = value.strip()
     if status == "verdict":
         return {
-            "PASS": PASS_FILL_COLOR, "PASSED": PASS_FILL_COLOR,
+            "PASS": SUCCESS_FILL_COLOR, "PASSED": SUCCESS_FILL_COLOR,
             "WARN": WARNING_FILL_COLOR, "WARNING": WARNING_FILL_COLOR, "WARNINGS": WARNING_FILL_COLOR,
             "FAIL": FAIL_FILL_COLOR, "FAILED": FAIL_FILL_COLOR, "BLOCKED": BLOCKED_FILL_COLOR,
         }.get(value.upper(), fill)
     if value.isdigit() and int(value) > 0:
         return {
-            "passed": PASS_FILL_COLOR, "warnings": WARNING_FILL_COLOR,
+            "passed": SUCCESS_FILL_COLOR, "warnings": WARNING_FILL_COLOR,
             "failed": FAIL_FILL_COLOR, "blocked": BLOCKED_FILL_COLOR,
         }[status]
     return fill
