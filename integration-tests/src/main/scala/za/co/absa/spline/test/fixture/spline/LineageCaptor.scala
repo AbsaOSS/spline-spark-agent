@@ -35,6 +35,7 @@ class LineageCaptor(builderCustomizer: AgentConfig.Builder => AgentConfig.Builde
   session.enableLineageTracking(
     builderCustomizer(
       AgentConfig.builder()
+        .scanClasspath(false)
         .lineageDispatcher(
           new LineageCapturingDispatcher(
             new LineageCaptor.Setter {

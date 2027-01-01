@@ -36,6 +36,12 @@ the code or the checks no longer bear out.
 A directory can have an `AGENTS.md` of its own for its specific tasks, such
 as [dev/e2e/AGENTS.md](dev/e2e/AGENTS.md).
 
+## All languages
+
+- Name properties, classes, methods and variables so that the code explains
+  itself to a human reader. Add a comment only when it is absolutely
+  necessary. (Maintainer review)
+
 ## Python
 
 - Give each function one job. When its branches and loops start to nest,
