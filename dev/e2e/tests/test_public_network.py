@@ -26,7 +26,9 @@ from urllib.response import addinfourl
 from bootstrap import Cache, read_public
 from discover import read_index
 from environment import read_url
-from public_network import open_public
+from public_network import APACHE_HOSTS, GITHUB_HOSTS, open_public
+
+ALL_HOSTS = APACHE_HOSTS | GITHUB_HOSTS
 
 
 class SyntheticHTTPS(urllib.request.HTTPSHandler):
@@ -85,7 +87,7 @@ class PublicNetworkTests(unittest.TestCase):
             "https://archive.apache.org/\ndummy",
         ):
             with self.subTest(url=url), self.assertRaises(ValueError):
-                open_public(url, timeout=1)
+                open_public(url, timeout=1, hosts=ALL_HOSTS)
         self.assertEqual(self.requests, [])
 
     def test_redirects_are_rejected_before_an_unapproved_target_is_opened(self) -> None:
@@ -108,8 +110,27 @@ class PublicNetworkTests(unittest.TestCase):
                 self.requests.clear()
                 self.routes[source] = (302, destination, b"")
                 with self.assertRaises((ValueError, urllib.error.HTTPError)):
-                    open_public(source, timeout=1)
+                    open_public(source, timeout=1, hosts=ALL_HOSTS)
                 self.assertEqual(self.requests, [source])
+
+    def test_redirects_and_callers_stay_within_their_download_family(self) -> None:
+        apache = "https://archive.apache.org/dist/spark/dummy"
+        github = "https://github.com/astral-sh/uv/releases/download/dummy/uv.tar.gz"
+        for hosts, source, other in ((APACHE_HOSTS, apache, github), (GITHUB_HOSTS, github, apache)):
+            with self.subTest(source=source):
+                self.requests.clear()
+                with self.assertRaises(ValueError):
+                    open_public(other, timeout=1, hosts=hosts)
+                self.assertEqual(self.requests, [])
+                self.routes[source] = (302, other, b"")
+                with self.assertRaises(ValueError):
+                    open_public(source, timeout=1, hosts=hosts)
+                self.assertEqual(self.requests, [source])
+        self.requests.clear()
+        for caller, other in ((read_public, github), (read_index, github), (read_url, apache)):
+            with self.subTest(caller=caller.__name__), self.assertRaises(ValueError):
+                caller(other)
+        self.assertEqual(self.requests, [])
 
     def test_apache_and_github_redirect_routes_preserve_response_bodies(self) -> None:
         chains = (
@@ -135,7 +156,8 @@ class PublicNetworkTests(unittest.TestCase):
                 self.routes[chain[0]] = (301, chain[1], b"")
                 self.routes[chain[1]] = (307, chain[2], b"")
                 self.routes[chain[2]] = (200, "", b"synthetic archive")
-                with open_public(chain[0], timeout=1) as response:
+                hosts = APACHE_HOSTS if "apache.org" in chain[0] else GITHUB_HOSTS
+                with open_public(chain[0], timeout=1, hosts=hosts) as response:
                     self.assertEqual(response.read(), b"synthetic archive")
                 self.assertEqual(self.requests, list(chain))
 
@@ -147,7 +169,7 @@ class PublicNetworkTests(unittest.TestCase):
                 self.requests.clear()
                 self.routes[source] = (code, "other", b"")
                 self.routes[target] = (200, "", b"synthetic")
-                with open_public(source, timeout=1) as response:
+                with open_public(source, timeout=1, hosts=APACHE_HOSTS) as response:
                     self.assertEqual(response.read(), b"synthetic")
                 self.assertEqual(self.requests, [source, target])
 
@@ -165,7 +187,7 @@ class PublicNetworkTests(unittest.TestCase):
                 self.routes[source] = (302, intermediate, b"")
                 self.routes[intermediate] = (308, target, b"")
                 with self.assertRaises(ValueError):
-                    open_public(source, timeout=1)
+                    open_public(source, timeout=1, hosts=ALL_HOSTS)
                 self.assertEqual(self.requests, [source, intermediate])
 
     def test_archive_redirects_still_require_the_expected_checksum(self) -> None:
@@ -200,9 +222,10 @@ class PublicNetworkTests(unittest.TestCase):
         def download(url: str) -> bytes:
             return cache.download(url, expected, url + ".sha512", report_progress).read_bytes()
 
-        source = "https://archive.apache.org/dist/spark/dummy.tgz"
+        apache = "https://archive.apache.org/dist/spark/dummy.tgz"
+        github = "https://github.com/astral-sh/uv/releases/download/dummy/uv.tar.gz"
         target = "https://example.invalid/dummy.tgz"
-        for caller in (read_public, read_url, read_index, download):
+        for caller, source in ((read_public, apache), (read_url, github), (read_index, apache), (download, apache)):
             with self.subTest(caller=caller.__name__):
                 self.requests.clear()
                 with self.assertRaises(ValueError):

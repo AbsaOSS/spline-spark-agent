@@ -167,18 +167,22 @@ def add_code_block(document: object, text: str) -> None:
 
 def collect_results(roots: list[Path]) -> dict:
     configurations: dict[str, dict] = {}
+    identities: dict[str, str] = {}
     attempts: dict[tuple[str, str], list[dict]] = defaultdict(list)
     for root in roots:
         content = json.loads((root / "results.json").read_text(encoding="utf-8"))
         for config in content["configurations"]:
             previous = configurations.get(config["id"])
             identity = ("bundle", "spark_version", "scala_binary")
-            changed_identity = previous and previous.get("identity") and config.get("identity") != previous["identity"]
+            known_identity = identities.get(config["id"])
+            changed_identity = known_identity and config.get("identity") != known_identity
             if previous and (
                 any(previous.get(key) != config.get(key) for key in identity)
                 or (config.get("identity") and changed_identity)
             ):
                 raise ValueError(f"Configuration ID reused for different artifacts: {config['id']}")
+            if config.get("identity"):
+                identities[config["id"]] = config["identity"]
             configurations[config["id"]] = {key: value for key, value in config.items() if key != "slots"}
             for slot in config["slots"]:
                 attempts[(config["id"], slot["app"])].append({**slot, "results_root": str(root)})
@@ -276,6 +280,8 @@ def add_table(
 
 
 def write_summary_files(summary: dict, destination: Path) -> None:
+    if destination.suffix.lower() != ".docx":
+        raise ValueError("Report output must be a .docx file; its .json and .csv summaries are written alongside")
     destination.parent.mkdir(parents=True, exist_ok=True)
     if destination.exists() or destination.with_suffix(".json").exists() or destination.with_suffix(".csv").exists():
         raise ValueError("Report output already exists; choose a fresh filename")

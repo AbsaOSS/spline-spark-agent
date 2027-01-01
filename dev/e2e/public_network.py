@@ -20,10 +20,12 @@ import urllib.parse
 import urllib.request
 from http.client import HTTPMessage, HTTPResponse
 
-APPROVED_HOSTS = frozenset({
+APACHE_HOSTS = frozenset({
     "archive.apache.org",
     "downloads.apache.org",
     "dlcdn.apache.org",
+})
+GITHUB_HOSTS = frozenset({
     "api.github.com",
     "github.com",
     "release-assets.githubusercontent.com",
@@ -32,13 +34,13 @@ APPROVED_HOSTS = frozenset({
 })
 
 
-def validate_public_url(url: str) -> urllib.parse.SplitResult:
+def validate_public_url(url: str, hosts: frozenset[str]) -> urllib.parse.SplitResult:
     if "\\" in url or any(ord(character) <= 32 or ord(character) == 127 for character in url):
         raise ValueError("Public downloads require an approved HTTPS origin")
     parsed = urllib.parse.urlsplit(url)
     if (
         parsed.scheme != "https"
-        or parsed.hostname not in APPROVED_HOSTS
+        or parsed.hostname not in hosts
         or parsed.username is not None
         or parsed.password is not None
         or parsed.port not in (None, 443)
@@ -48,12 +50,16 @@ def validate_public_url(url: str) -> urllib.parse.SplitResult:
     return parsed
 
 
-def open_public(url: str, timeout: int) -> HTTPResponse:
-    validate_public_url(url)
-    return urllib.request.build_opener(_ApprovedRedirects()).open(url, timeout=timeout)
+def open_public(url: str, timeout: int, hosts: frozenset[str]) -> HTTPResponse:
+    validate_public_url(url, hosts)
+    return urllib.request.build_opener(_ApprovedRedirects(hosts)).open(url, timeout=timeout)
 
 
 class _ApprovedRedirects(urllib.request.HTTPRedirectHandler):
+    def __init__(self, hosts: frozenset[str]) -> None:
+        """Hold redirects to the origin policy of the initial request."""
+        self._hosts = hosts
+
     def redirect_request(
         self,
         request: urllib.request.Request,
@@ -63,5 +69,5 @@ class _ApprovedRedirects(urllib.request.HTTPRedirectHandler):
         headers: HTTPMessage,
         new_url: str,
     ) -> urllib.request.Request | None:
-        validate_public_url(new_url)
+        validate_public_url(new_url, self._hosts)
         return super().redirect_request(request, response, code, message, headers, new_url)

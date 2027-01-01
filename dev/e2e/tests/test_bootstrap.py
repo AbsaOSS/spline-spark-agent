@@ -174,7 +174,7 @@ class BootstrapTests(unittest.TestCase):
             (home / "bin" / tool).write_bytes(b"synthetic executable")
         self.java_homes[major] = home
 
-    def urlopen(self, url: str, timeout: int) -> io.BytesIO:
+    def urlopen(self, url: str, timeout: int, hosts: frozenset[str]) -> io.BytesIO:
         self.assertGreater(timeout, 0)
         self.requests.append(url)
         if url not in self.network:

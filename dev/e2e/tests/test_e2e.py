@@ -17,6 +17,7 @@ import os
 import shlex
 import sys
 import tempfile
+import time
 import unittest
 import urllib.error
 from dataclasses import replace
@@ -176,6 +177,9 @@ class RunnerTests(unittest.TestCase):
             for change, message in (
                 ({"id": "../dummy"}, "Invalid bundle name or configuration ID"),
                 ({"bundle": "dummy.jar"}, "Invalid bundle name or configuration ID"),
+                ({"bundle": "spark-3.5-spline-agent-bundle_2.13-1.0+build.jar"}, "Invalid bundle name or configuration ID"),
+                ({"id": "results.json"}, "reserved for evidence files"),
+                ({"id": "Fixtures"}, "reserved for evidence files"),
                 ({"spark_version": "3.4.10"}, "Spark patch does not match bundle minor"),
                 ({"spark_version": "3.5"}, "Spark patch does not match bundle minor"),
                 ({"java_major": 21}, "supported Java LTS"),
@@ -238,6 +242,32 @@ class RunnerTests(unittest.TestCase):
             pid = json.loads((root / "attempt/process.json").read_text())["pid"]
             with self.assertRaises(ProcessLookupError):
                 os.kill(pid, 0)
+
+    def test_watchdog_kills_term_resistant_descendant_of_exited_launcher(self) -> None:
+        descendant = (
+            "import signal, sys, time\n"
+            "signal.signal(signal.SIGTERM, signal.SIG_IGN)\n"
+            "for _ in range(400):\n"
+            "    open(sys.argv[1], 'a').write('.')\n"
+            "    time.sleep(0.05)\n"
+        )
+        launcher = (
+            "import subprocess, sys, time\n"
+            "subprocess.Popen([sys.executable, '-c', sys.argv[1], sys.argv[2]])\n"
+            "time.sleep(30)\n"
+        )
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            heartbeat = root / "heartbeat"
+            with patch.object(runner, "SETTINGS", replace(runner.SETTINGS, process_shutdown_timeout=1)):
+                result = launch(
+                    configuration(root, 17), root / "attempt",
+                    [sys.executable, "-c", launcher, descendant, str(heartbeat)], root / "work", 2,
+                )
+            self.assertTrue(result["timed_out"])
+            beats = heartbeat.stat().st_size
+            time.sleep(0.3)
+            self.assertEqual(heartbeat.stat().st_size, beats)
 
     def test_java8_does_not_receive_java17_module_options(self) -> None:
         root = Path("/dummy")
@@ -447,6 +477,31 @@ class ReportTests(unittest.TestCase):
                     self.assertFalse(report.exists())
                     other = ".csv" if suffix == ".json" else ".json"
                     self.assertFalse(report.with_suffix(other).exists())
+
+    def test_report_output_must_not_replace_its_summary_sidecars(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            save(root / "results.json", {"configurations": []})
+            for name in ("summary.json", "summary.csv", "summary"):
+                with self.subTest(name=name), self.assertRaisesRegex(ValueError, "must be a .docx file"):
+                    generate_report([root], root / "output" / name)
+            self.assertFalse((root / "output").exists())
+
+    def test_interrupted_record_does_not_hide_conflicting_artifact_identities(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            for name, identity in (("first", "dummy-a"), ("interrupted", None), ("rebuilt", "dummy-b")):
+                record = {
+                    "id": "dummy", "bundle": "/dummy/bundle.jar", "spark_version": "3.5.10", "scala_binary": "2.13",
+                    "slots": [{"app": "UnionJob", "verdict": "PASS"}],
+                }
+                if identity:
+                    record["identity"] = identity
+                save(root / name / "results.json", {"configurations": [record]})
+            retried = collect_results([root / "first", root / "interrupted", root / "first"])
+            self.assertEqual(len(retried["slots"][0]["attempts"]), 3)
+            with self.assertRaisesRegex(ValueError, "reused for different artifacts"):
+                collect_results([root / "first", root / "interrupted", root / "rebuilt"])
 
     def test_report_rejects_reused_configuration_id_with_changed_artifacts(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:

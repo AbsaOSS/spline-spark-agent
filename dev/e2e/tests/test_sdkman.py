@@ -72,7 +72,7 @@ class SdkmanTests(unittest.TestCase):
         (self.root / "src/sdkman-main.sh").write_text(FAKE_SDK, encoding="utf-8")
         (self.root / "var/platform").write_text("dummy-platform\n", encoding="utf-8")
         (self.root / "var/candidates").write_text("java\n", encoding="utf-8")
-        self.enterContext(patch.dict(os.environ, {"SDKMAN_DIR": str(self.root)}))
+        self.enterContext(patch.dict(os.environ, {"SDKMAN_DIR": str(self.root), "TERM": "xterm"}))
 
     def test_installations_are_sequential_and_preserve_shared_state(self) -> None:
         candidates = self.root / "candidates"

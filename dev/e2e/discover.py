@@ -15,10 +15,11 @@
 import argparse
 import json
 import re
+import sys
 import urllib.error
 from pathlib import Path
 
-from public_network import open_public
+from public_network import APACHE_HOSTS, open_public
 from run import BUNDLE_NAME
 from settings import SETTINGS
 from workloads import APPS
@@ -45,7 +46,7 @@ def select_binaries(html: str, version: str, scala: str) -> list[str]:
 
 
 def read_index(url: str) -> str:
-    with open_public(url, timeout=SETTINGS.network_timeout) as response:
+    with open_public(url, timeout=SETTINGS.network_timeout, hosts=APACHE_HOSTS) as response:
         return response.read().decode("utf-8")
 
 
@@ -70,7 +71,7 @@ def discover(dist: Path) -> dict:
         base, listing = directories[version]
         binaries = select_binaries(listing, version, scala)
         if not binaries:
-            print(f"Skipping Spark {version} / Scala {scala}: no Hadoop-bundled binary", flush=True)
+            print(f"Skipping Spark {version} / Scala {scala}: no Hadoop-bundled binary", file=sys.stderr, flush=True)
             continue
         for binary in binaries:
             rows.append({

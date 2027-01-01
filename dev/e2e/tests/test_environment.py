@@ -15,12 +15,13 @@
 import hashlib
 import io
 import json
+import subprocess  # nosec B404
 import sys
 import tarfile
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
@@ -218,6 +219,20 @@ class EnvironmentTests(unittest.TestCase):
             with patch.dict("os.environ", {"E2E_CACHE": str(cache)}), self.assertRaisesRegex(ValueError, "Another environment"):
                 main()
             self.assertTrue(lock.exists())
+
+    def test_failing_interpreter_probes_fall_through_to_the_next_candidate(self) -> None:
+        probes = [
+            subprocess.CalledProcessError(127, "python3.13"), OSError("dummy unusable interpreter"),
+            Mock(stdout="3.11\n"),
+        ]
+        with tempfile.TemporaryDirectory() as temporary, \
+                patch("environment.shutil.which", side_effect=lambda name: f"/dummy/{name}"), \
+                patch("environment.subprocess.run", side_effect=probes) as execute:
+            self.assertEqual(python_command(Path(temporary)), "/dummy/python3.11")
+        self.assertEqual(
+            [call.args[0][0] for call in execute.call_args_list],
+            ["/dummy/python3.13", "/dummy/python3.12", "/dummy/python3.11"],
+        )
 
     def test_uv_checksum_mismatch_prevents_extraction_and_execution(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:

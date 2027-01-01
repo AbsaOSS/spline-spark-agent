@@ -12,6 +12,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
+import contextlib
 import io
 import tempfile
 import unittest
@@ -77,6 +78,27 @@ class DiscoveryTests(unittest.TestCase):
             discover(dist)
         self.assertIs(raised.exception, error)
         self.assertEqual(read.call_count, 3)
+
+    def test_skipped_combinations_and_unsupported_bundle_versions_keep_standard_output_clean(self) -> None:
+        archive = "https://archive.apache.org/dist/spark/"
+        current = "https://downloads.apache.org/spark/"
+        dist = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        for name in ("2.12-1.0", "2.13-1.0", "2.12-1.0+build"):
+            (dist / f"spark-3.5-spline-agent-bundle_{name}.jar").touch()
+        indexes = {
+            archive: '<a href="spark-3.5.10/">latest</a>', current: "",
+            archive + "spark-3.5.10/": '<a href="spark-3.5.10-bin-hadoop3.tgz">2.12</a>',
+        }
+        output, errors = io.StringIO(), io.StringIO()
+        with patch("discover.read_index", side_effect=indexes.__getitem__), \
+                contextlib.redirect_stdout(output), contextlib.redirect_stderr(errors):
+            result = discover(dist)
+        self.assertEqual(
+            [Path(row["bundle"]).name for row in result["distributions"]],
+            ["spark-3.5-spline-agent-bundle_2.12-1.0.jar"],
+        )
+        self.assertEqual(output.getvalue(), "")
+        self.assertIn("Skipping Spark 3.5.10 / Scala 2.13", errors.getvalue())
 
 
 if __name__ == "__main__":

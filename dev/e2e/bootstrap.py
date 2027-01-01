@@ -32,7 +32,7 @@ from pathlib import Path, PurePosixPath
 
 from cache_paths import cache_path
 from discover import BUNDLE_NAME, discover, ready_binary
-from public_network import open_public, validate_public_url
+from public_network import APACHE_HOSTS, open_public, validate_public_url
 from rich.console import Console
 from rich.markup import escape
 from rich.progress import (
@@ -72,7 +72,7 @@ def atomic_json(path: Path, value: object) -> None:
 
 
 def read_public(url: str) -> bytes:
-    with open_public(url, timeout=NETWORK_TIMEOUT) as response:
+    with open_public(url, timeout=NETWORK_TIMEOUT, hosts=APACHE_HOSTS) as response:
         return response.read(4 * 1024 * 1024)
 
 
@@ -176,7 +176,7 @@ class Cache:
     ) -> Path:
         algorithm = "sha512"
         expected = checksum(expected, algorithm)
-        parsed = validate_public_url(url)
+        parsed = validate_public_url(url, APACHE_HOSTS)
         filename = Path(parsed.path).name
         path = self.root / "downloads" / hashlib.sha256(url.encode()).hexdigest()[:16] / filename
         with self._key_lock(url, self._download_locks, self._download_locks_guard):
@@ -188,7 +188,7 @@ class Cache:
                 try:
                     started = time.monotonic()
                     downloaded = 0
-                    with open_public(url, timeout=NETWORK_TIMEOUT) as response, partial.open("wb") as output:
+                    with open_public(url, timeout=NETWORK_TIMEOUT, hosts=APACHE_HOSTS) as response, partial.open("wb") as output:
                         raw_total = getattr(response, "headers", {}).get("Content-Length")
                         total = int(raw_total) if raw_total and raw_total.isdigit() else None
                         digest = hashlib.new(algorithm)

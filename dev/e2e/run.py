@@ -34,8 +34,9 @@ from workloads import APPS, PREREQUISITES, create_fixtures
 
 
 HERE = Path(__file__).resolve().parent
-BUNDLE_NAME = re.compile(r"spark-(\d+\.\d+)-spline-agent-bundle_(\d+\.\d+)-(.+)\.jar")
+BUNDLE_NAME = re.compile(r"spark-(\d+\.\d+)-spline-agent-bundle_(\d+\.\d+)-([A-Za-z0-9._-]+)\.jar")
 RESULTS_FILENAME = "results.json"
+RESERVED_IDS = frozenset({RESULTS_FILENAME, "fixtures", "fixtures.json", "report.docx", "report.json", "report.csv"})
 RUNTIME_PROBE_CLASS = "za.co.absa.spline.e2e.RuntimeProbe"
 
 
@@ -77,6 +78,8 @@ def parse_configuration(entry: dict, directory: Path) -> Configuration:
     name = BUNDLE_NAME.fullmatch(paths["bundle"].name)
     if not name or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]*", entry["id"]):
         raise ValueError("Invalid bundle name or configuration ID")
+    if entry["id"].lower() in RESERVED_IDS:
+        raise ValueError(f"Configuration ID is reserved for evidence files: {entry['id']}")
     if not re.fullmatch(r"\d+\.\d+\.\d+", entry["spark_version"]) or entry["spark_version"].rsplit(".", 1)[0] != name[1]:
         raise ValueError(f"{entry['id']}: Spark patch does not match bundle minor")
     if paths["examples"].name != f"examples_{name[2]}-{name[3]}.jar":
@@ -137,15 +140,17 @@ def launch(config: Configuration, directory: Path, command: list[str], work: Pat
         error = f"{type(exception).__name__}: {exception}"
     finally:
         if process is not None:
+            deadline = time.monotonic() + SETTINGS.process_shutdown_timeout
             try:
                 os.killpg(process.pid, signal.SIGTERM)
-            except ProcessLookupError:
-                pass
-            try:
-                process.wait(timeout=SETTINGS.process_shutdown_timeout)
-            except subprocess.TimeoutExpired:
+                while time.monotonic() < deadline:
+                    process.poll()  # reap an exited launcher so only live descendants keep the group
+                    os.killpg(process.pid, 0)
+                    time.sleep(0.05)
                 os.killpg(process.pid, signal.SIGKILL)
-                process.wait(timeout=SETTINGS.process_shutdown_timeout)
+            except (ProcessLookupError, PermissionError):  # group is gone (macOS: only zombies remain)
+                pass
+            process.wait(timeout=SETTINGS.process_shutdown_timeout)
     result = {
         "started": started, "finished": datetime.now(timezone.utc).isoformat(),
         "duration_seconds": round(time.monotonic() - before, 3), "timed_out": timed_out,

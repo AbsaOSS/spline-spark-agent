@@ -25,11 +25,11 @@ import tempfile
 from pathlib import Path
 
 from cache_paths import cache_path
-from public_network import open_public
+from public_network import GITHUB_HOSTS, open_public
 
 
 def read_url(url: str) -> bytes:
-    with open_public(url, timeout=120) as response:
+    with open_public(url, timeout=120, hosts=GITHUB_HOSTS) as response:
         return response.read()
 
 
@@ -47,10 +47,13 @@ def python_command(cache: Path) -> str:
     for candidate in ("python3.13", "python3.12", "python3.11", sys.executable):
         executable = shutil.which(candidate)
         if executable:
-            result = subprocess.run(  # nosec B603
-                [executable, "-I", "-c", "import sys; print('%d.%d' % sys.version_info[:2])"],
-                check=True, capture_output=True, text=True,
-            )
+            try:
+                result = subprocess.run(  # nosec B603
+                    [executable, "-I", "-c", "import sys; print('%d.%d' % sys.version_info[:2])"],
+                    check=True, capture_output=True, text=True,
+                )
+            except (subprocess.CalledProcessError, OSError):
+                continue
             if result.stdout.strip() in ("3.11", "3.12", "3.13"):
                 return executable
     uv = shutil.which("uv") or _download_uv(cache)
