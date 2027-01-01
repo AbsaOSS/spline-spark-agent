@@ -502,11 +502,11 @@ def run_suite(
 
     with progress:
         executor = ThreadPoolExecutor(max_workers=workers)
-        futures = [
-            executor.submit(run_configuration, config, record)
-            for config, record in zip(configurations, results["configurations"])
-        ]
         try:
+            futures = [
+                executor.submit(run_configuration, config, record)
+                for config, record in zip(configurations, results["configurations"])
+            ]
             for future in as_completed(futures):
                 future.result()
         except BaseException:

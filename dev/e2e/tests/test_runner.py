@@ -22,6 +22,7 @@ import threading
 import time
 import unittest
 import zipfile
+from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import replace
 from pathlib import Path
 from unittest.mock import patch
@@ -210,10 +211,36 @@ class PreflightTests(unittest.TestCase):
             [[{"app": "UnionJob", "verdict": "BLOCKED", "reason": "Not executed"}]] * 2,
         )
 
+    def test_interruption_while_submitting_configurations_stops_those_already_started(self) -> None:
+        configs = [replace(self.config, id=name) for name in ("first", "second")]
+        submit = ThreadPoolExecutor.submit
+        told_to_stop: list[bool] = []
+        finished = threading.Event()
+
+        def interrupted_submit(executor: ThreadPoolExecutor, task: object, config: Configuration, record: dict) -> Future:
+            if config.id == "second":
+                raise KeyboardInterrupt
+            return submit(executor, task, config, record)
+
+        def preflight_until_told_to_stop(*unused: object) -> dict:
+            told_to_stop.append(runner.STOPPING.wait(timeout=5))
+            finished.set()
+            return self.runtime
+
+        with patch.object(ThreadPoolExecutor, "submit", interrupted_submit), \
+                patch("run.preflight", side_effect=preflight_until_told_to_stop), \
+                patch("run.run_app", return_value={"app": "UnionJob", "verdict": "PASS"}), \
+                self.assertRaises(KeyboardInterrupt):
+            run_suite(configs, self.root / "results", ["UnionJob"], 7, workers=2)
+        self.assertTrue(finished.is_set())
+        self.assertEqual(told_to_stop, [True])
+        self.assertFalse(runner.STOPPING.is_set())
+
     def test_interactive_run_renders_progress_bars_and_reports_only_failures(self) -> None:
         configs = [replace(self.config, id=name) for name in ("first", "second", "third")]
         output = io.StringIO()
-        console = RichConsole(file=output, force_terminal=True, width=120, color_system="standard")
+        self.enterContext(patch.dict(os.environ, {"TERM": "xterm"}))  # the caller's terminal must not alter the rendering
+        console = RichConsole(file=output, force_terminal=True, width=120, color_system="standard", no_color=False)
         red, yellow, green = "\x1b[31m", "\x1b[33m", "\x1b[32m"
 
         def run_app(config: Configuration, app: str, *unused: object) -> dict:

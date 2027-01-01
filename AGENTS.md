@@ -19,13 +19,19 @@ limitations under the License.
 # Instructions for AI agents
 
 SonarCloud and Codacy analyse every pull request, and one new finding is
-enough to fail their checks. The rules below record what those checks have
-already rejected in this repository, so that it is not written again. Follow
-them in every change.
+enough to fail their checks. CodeRabbit and Copilot review it as well. The
+rules below record what those checks and reviews have already rejected in
+this repository, so that it is not written again. Follow them in every
+change.
 
-When a check reports a kind of finding that is not listed here, fix it and
-add a rule to the matching section: say what to write, then name the tool
-and its rule in brackets.
+When a check or a review reports a kind of finding that is not listed here,
+verify it against the current code. If it is valid, fix it and add a rule to
+the matching section: say what to write, then name in brackets the tool and
+its rule, or the reviewer.
+
+Keep this file consistent as it grows. Revise an existing rule instead of
+adding a second one on the same subject, and correct or remove a rule that
+the code or the checks no longer bear out.
 
 A directory can have an `AGENTS.md` of its own for its specific tasks, such
 as [dev/e2e/AGENTS.md](dev/e2e/AGENTS.md).
@@ -47,11 +53,24 @@ as [dev/e2e/AGENTS.md](dev/e2e/AGENTS.md).
   beside the code it explains. (Codacy pydocstyle `D213`)
 - Give a docstring to every `__init__` and to every other method whose name
   starts and ends with two underscores. (Codacy pydocstyle `D107`, `D105`)
+- Submit work to an executor inside the `try` block whose handler shuts the
+  executor down, so that an interrupt during submission still stops what has
+  started. (CodeRabbit review)
+- Print messages to standard error in a command whose standard output is
+  data, such as JSON. (CodeRabbit review)
+- Expect a field of recorded results to be missing, null or of another type,
+  and leave such a value out of a report instead of failing.
+  (CodeRabbit and Copilot reviews)
+- Check supplied inputs after the selection is applied, so that an input the
+  run does not use cannot fail it. (Copilot review)
 
 ## Python tests
 
 - Inside `assertRaises`, keep only the call that is expected to raise, and
   prepare its arguments before the block. (SonarCloud `python:S5778`)
+- A test that asserts terminal output sets the terminal itself: `TERM` in
+  the environment, and `no_color=False` on a Rich console. It must pass
+  whatever `TERM` and `NO_COLOR` the caller has set. (CodeRabbit review)
 
 ## Markdown
 

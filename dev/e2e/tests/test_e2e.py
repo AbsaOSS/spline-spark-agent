@@ -514,6 +514,29 @@ class ReportTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "different artifacts"):
                 collect_results([root / "first", root / "second"])
 
+    def test_report_renders_a_failed_slot_whose_read_sources_are_malformed(self) -> None:
+        from docx import Document
+
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            plan = {
+                "write": {"outputSource": "file:/dummy/output", "append": False},
+                "reads": [{"inputSources": None}, {"inputSources": [None, "file:/dummy/input.csv", ""]}, {}],
+            }
+            save(root / "results.json", {"configurations": [{
+                "id": "dummy", "bundle": "/dummy/bundle.jar", "spark_version": "3.5.10", "scala_binary": "2.13",
+                "slots": [{
+                    "app": "UnionJob", "verdict": "FAIL", "failures": ["Empty read source"],
+                    "metrics": {"plan_summaries": [plan]},
+                }],
+            }]})
+            report = root / "report.docx"
+            generate_report([root], report)
+            paragraphs = [paragraph.text for paragraph in Document(report).paragraphs]
+            self.assertIn("Empty read source", paragraphs)
+            self.assertEqual([text for text in paragraphs if text.startswith("Source: ")], ["Source: file:/dummy/input.csv"])
+            self.assertTrue(any(text.startswith("Reads: 3 operations, 1 distinct source URI(s).") for text in paragraphs))
+
     def test_report_formats_commands_as_copyable_code_and_preserves_heading_hierarchy(self) -> None:
         from docx import Document
         from docx.enum.section import WD_ORIENT

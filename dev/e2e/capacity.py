@@ -65,14 +65,33 @@ def host_memory() -> int | None:
             memory = os.sysconf("SC_PHYS_PAGES") * os.sysconf("SC_PAGE_SIZE") // 2
         except (ValueError, OSError):
             return None
-    for value in _cgroup_values("memory.max"):
-        if value.isdigit():
-            memory = min(memory, int(value))
-    return memory
+    return min([memory, *_cgroup_free_memory()])
+
+
+def _cgroup_free_memory() -> list[int]:
+    """List the bytes left in each memory-limited cgroup of this process: its limit less what it cannot reclaim."""
+    free = []
+    for directory in _cgroup_directories():
+        limit = _control(directory, "memory.max")
+        if limit.isdigit():
+            free.append(max(0, int(limit) - _unreclaimable_memory(directory)))
+    return free
+
+
+def _unreclaimable_memory(directory: Path) -> int:
+    """Count the bytes a cgroup holds besides its file cache, which the kernel drops when memory runs short."""
+    used = _control(directory, "memory.current")
+    cached = re.findall(r"^(?:active|inactive)_file (\d+)$", _control(directory, "memory.stat"), re.MULTILINE)
+    return max(0, int(used) - sum(map(int, cached))) if used.isdigit() else 0
 
 
 def _cgroup_values(name: str) -> list[str]:
     """Read one cgroup v2 control file from this process's group and each of its ancestors."""
+    return [value for directory in _cgroup_directories() if (value := _control(directory, name))]
+
+
+def _cgroup_directories() -> list[Path]:
+    """List the cgroup v2 directory of this process and each of its ancestors, nearest first."""
     try:
         group = PROCESS_CGROUP.read_text(encoding="utf-8").strip().rpartition("::")[2]
     except OSError:
@@ -80,12 +99,13 @@ def _cgroup_values(name: str) -> list[str]:
     directory = CGROUP_ROOT / group.lstrip("/")
     if ".." in directory.parts:  # the group lies outside this cgroup namespace
         directory = CGROUP_ROOT
-    values = []
-    for candidate in (directory, *directory.parents):
-        try:
-            values.append((candidate / name).read_text(encoding="utf-8").strip())
-        except OSError:
-            pass
-        if candidate == CGROUP_ROOT:
-            break
-    return values
+    group_path = directory.relative_to(CGROUP_ROOT)
+    return [CGROUP_ROOT / path for path in (group_path, *group_path.parents)]
+
+
+def _control(directory: Path, name: str) -> str:
+    """Read one control file of a cgroup; a file that is missing or unreadable reads as empty."""
+    try:
+        return (directory / name).read_text(encoding="utf-8").strip()
+    except OSError:
+        return ""

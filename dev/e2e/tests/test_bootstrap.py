@@ -12,6 +12,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
+import concurrent.futures
 import fcntl
 import hashlib
 import io
@@ -20,6 +21,7 @@ import shutil
 import sys
 import tarfile
 import threading
+import time
 import unittest
 import urllib.error
 import uuid
@@ -271,6 +273,29 @@ class BootstrapTests(unittest.TestCase):
         self.assertEqual(len(manifest["downloads"]), 3)
         self.assertFalse(list(self.cache.rglob("*.partial")))
 
+    def test_interruption_while_queueing_distributions_waits_for_the_one_already_started(self) -> None:
+        self.rows.append(self.distribution("3.3.4", "2.12", "hadoop3"))
+        submit = concurrent.futures.ThreadPoolExecutor.submit
+        download = Cache.download
+        downloaded = threading.Event()
+
+        def interrupted_submit(executor, task, row, *progress):
+            if row["spark_version"] == "3.3.4":
+                raise KeyboardInterrupt
+            return submit(executor, task, row, *progress)
+
+        def slow_download(store, *request):
+            time.sleep(0.2)
+            result = download(store, *request)
+            downloaded.set()
+            return result
+
+        with patch.object(concurrent.futures.ThreadPoolExecutor, "submit", interrupted_submit), \
+                patch.object(Cache, "download", slow_download), self.assertRaises(KeyboardInterrupt):
+            prepare(self.dist, self.cache, "", "")
+        self.assertTrue(downloaded.is_set())
+        self.assertEqual(len([url for url in self.requests if url.endswith(".tgz")]), 1)
+
     def test_multiple_bundle_versions_for_same_distribution_get_unique_configuration_ids(self) -> None:
         original = self.rows[0]
         bundle = self.dist / "spark-3.5-spline-agent-bundle_2.13-2.0.jar"
@@ -316,6 +341,15 @@ class BootstrapTests(unittest.TestCase):
             prepare(self.dist, self.cache, "3.6", "")
         self.assertEqual(self.requests, [])
         self.java_preparation.assert_not_called()
+
+    def test_bundle_without_examples_blocks_only_a_run_that_selects_it(self) -> None:
+        incomplete = self.distribution("3.3.4", "2.12", "hadoop3")
+        self.rows.append(incomplete)
+        Path(incomplete["examples"]).unlink()
+        path = prepare(self.dist, self.cache, "3.5", "2.13")
+        self.assertEqual([config.spark_version for config in load_configurations(path)], ["3.5.8"])
+        with self.assertRaisesRegex(ValueError, "Missing supplied examples"):
+            prepare(self.dist, self.cache, "3.3", "2.12")
 
     def test_cache_lock_is_failfast_and_does_not_discover(self) -> None:
         self.cache.mkdir()

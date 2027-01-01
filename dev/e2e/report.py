@@ -360,10 +360,18 @@ def add_overview(document: object, summary: dict, bundles: dict[str, list[dict]]
     ], (0,), (2.3, 1.7, 2.9), {})
 
 
+def read_sources(read: dict) -> list[str]:
+    """List the source URIs that a read names, leaving out missing and malformed entries."""
+    sources = read.get("inputSources")
+    if not isinstance(sources, list):
+        return []
+    return [source for source in sources if source and isinstance(source, str)]
+
+
 def add_plan_summary(document: object, plan: dict) -> None:
     write = plan["write"]
     reads = plan["reads"]
-    sources = sorted({source for read in reads for source in read.get("inputSources", [])})
+    sources = sorted({source for read in reads for source in read_sources(read)})
     document.add_paragraph(
         f"Reads: {len(reads)} operations, {len(sources)} distinct source URI(s). "
         f"Append: {write.get('append')}; "

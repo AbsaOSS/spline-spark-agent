@@ -150,8 +150,6 @@ class Cache:
             examples = dist / f"examples_{scala}-{agent}.jar"
             for artifact in (bundle, examples):
                 artifacts[str(artifact)] = digest_file(artifact, "sha256") if artifact.is_file() else None
-            if not examples.is_file():
-                raise ValueError(f"Missing supplied examples JAR: {examples}")
         identity = hashlib.sha256(json.dumps(
             {"dist": str(dist), "artifacts": artifacts}, sort_keys=True,
         ).encode()).hexdigest()[:20]
@@ -328,11 +326,11 @@ class _SparkPreparation:
         with self._progress:
             executor = concurrent.futures.ThreadPoolExecutor(max_workers=provisioning_workers(SETTINGS.provisioning_max_parallelism))
             futures = {}
-            for index, row in enumerate(rows):
-                label = escape(f"Spark {row['spark_version']} / Scala {row['scala_binary']}")
-                task = self._progress.add_task(f"{label} · queued", total=100)
-                futures[executor.submit(self._prepare_distribution, row, label, task)] = index
             try:
+                for index, row in enumerate(rows):
+                    label = escape(f"Spark {row['spark_version']} / Scala {row['scala_binary']}")
+                    task = self._progress.add_task(f"{label} · queued", total=100)
+                    futures[executor.submit(self._prepare_distribution, row, label, task)] = index
                 for future in concurrent.futures.as_completed(futures):
                     configurations[futures[future]] = future.result()
             except BaseException:

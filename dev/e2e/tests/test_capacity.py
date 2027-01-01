@@ -90,6 +90,21 @@ class CapacityTests(unittest.TestCase):
         (self.cgroups / "outer/memory.max").write_text(f"{3 * GIB}\n", encoding="utf-8")
         self.assertEqual(host_memory(), 3 * GIB)
 
+    def test_container_memory_in_use_is_not_available_unless_it_is_file_cache(self) -> None:
+        inner = self.cgroups / "outer/inner"
+        (inner / "memory.max").write_text(f"{6 * GIB}\n", encoding="utf-8")
+        (inner / "memory.current").write_text(f"{4 * GIB}\n", encoding="utf-8")
+        self.assertEqual(host_memory(), 2 * GIB)
+        (inner / "memory.stat").write_text(
+            f"anon {GIB}\nfile {3 * GIB}\nactive_file {GIB}\ninactive_file {2 * GIB}\n", encoding="utf-8",
+        )
+        self.assertEqual(host_memory(), 5 * GIB)
+        (self.cgroups / "outer/memory.max").write_text(f"{7 * GIB}\n", encoding="utf-8")
+        (self.cgroups / "outer/memory.current").write_text(f"{6 * GIB}\n", encoding="utf-8")
+        self.assertEqual(host_memory(), GIB)
+        (self.cgroups / "outer/memory.current").write_text(f"{9 * GIB}\n", encoding="utf-8")
+        self.assertEqual(host_memory(), 0)
+
     def test_memory_falls_back_to_half_the_physical_memory_or_unknown(self) -> None:
         self.meminfo.unlink()
         sizes = {"SC_PHYS_PAGES": 4 * 1024 * 1024, "SC_PAGE_SIZE": 4096}

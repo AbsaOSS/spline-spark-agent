@@ -39,8 +39,8 @@ From the repository root, with already-built JARs in `dist/`:
 
 Supply `spark-<Spark major.minor>-spline-agent-bundle_<Scala binary>-<agent
 version>.jar` and the matching `examples_<Scala binary>-<agent version>.jar`.
-Preparation fails if matching examples are missing; it does not build or
-download these JARs.
+Preparation fails if a selected bundle's examples are missing; it does not
+build or download these JARs.
 
 ```bash
 make e2e:init
@@ -120,7 +120,8 @@ number is sized to the host on every run and printed as
 capacity: one configuration per two CPUs
 the process may use (its CPU affinity, reduced by a container CPU quota) and
 per 2 GiB of memory (available memory on Linux, half the physical memory
-elsewhere, reduced by a container memory limit), never more than the limit and
+elsewhere, reduced to what a container memory limit leaves unused, its file
+cache counting as unused), never more than the limit and
 never fewer than one. Each running job has a one-processor JVM cap and a 1 GiB
 driver heap, yet keeps about two cores busy (JIT and GC threads work beside the
 single task thread), which is where those figures come from.
