@@ -252,6 +252,23 @@ major and the one-processor JVM cap; exact Java vendor/build/architecture and
 Hadoop/Scala versions go into the report. An environment failure blocks the
 selected slots and is not misreported as an agent defect.
 
+### Apple silicon limitation
+
+Spark 2.2 and 2.3 cannot be tested on macOS ARM64 (Apple silicon). Their
+distributions bundle `snappy-java-1.1.2.6`, which has no native library for
+that platform, so every job that writes Parquet with the default Snappy
+compression fails with `SnappyError: [FAILED_TO_LOAD_NATIVE_LIBRARY]`. Spark
+2.4 and later bundle a Snappy that supports the platform. This is a limitation
+of the Spark runtime, not a Spline bundle defect, and the harness does not
+change the codec or add a replacement JAR to work around it
+([#963](https://github.com/AbsaOSS/spline-spark-agent/issues/963)).
+
+On such a host, bootstrap leaves the Spark 2.2 and 2.3 distributions out of
+the matrix and reports each one as skipped on standard error. They are not
+downloaded and get no slots in the results. A selection that contains only
+those versions fails. The exclusion applies to macOS ARM64 alone; to cover
+Spark 2.2 and 2.3, run the matrix on another platform, such as Linux x86_64.
+
 ## Workloads and checks
 
 The descriptions below identify the supplied examples; they are not asserted by

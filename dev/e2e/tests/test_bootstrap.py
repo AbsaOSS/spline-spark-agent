@@ -13,6 +13,7 @@
 # limitations under the License.
 
 import concurrent.futures
+import contextlib
 import fcntl
 import hashlib
 import io
@@ -417,6 +418,42 @@ class BootstrapTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Unsupported version"):
             prepare(self.dist, self.cache, "2.4", "2.11")
         self.assertEqual(self.requests, [])
+
+    def host(self, system: str, machine: str):
+        return patch("bootstrap.platform", system=lambda: system, machine=lambda: machine)
+
+    def test_apple_silicon_skips_spark_lines_without_a_native_snappy(self) -> None:
+        self.rows.extend((
+            self.distribution("2.2.3", "2.11", "hadoop2.7"),
+            self.distribution("2.3.4", "2.11", "hadoop2.7"),
+            self.distribution("2.4.8", "2.11", "hadoop2.7"),
+        ))
+        output, errors = io.StringIO(), io.StringIO()
+        with self.host("Darwin", "arm64"), contextlib.redirect_stdout(output), contextlib.redirect_stderr(errors):
+            path = prepare(self.dist, self.cache, "", "")
+        self.assertEqual([config.spark_version for config in load_configurations(path)], ["3.5.8", "2.4.8"])
+        self.assertFalse(any("spark-2.2" in url or "spark-2.3" in url for url in self.requests))
+        self.java_preparation.assert_called_once_with({8, 17})
+        self.assertIn("Skipping Spark 2.2.3 / Scala 2.11", errors.getvalue())
+        self.assertIn("Skipping Spark 2.3.4 / Scala 2.11", errors.getvalue())
+        self.assertNotIn("Skipping", output.getvalue())
+
+    def test_apple_silicon_rejects_a_selection_of_only_unsupported_spark_lines(self) -> None:
+        self.rows.append(self.distribution("2.3.4", "2.11", "hadoop2.7"))
+        with self.host("Darwin", "arm64"), contextlib.redirect_stderr(io.StringIO()), \
+                self.assertRaisesRegex(ValueError, "Apple silicon"):
+            prepare(self.dist, self.cache, "2.3", "")
+        self.assertEqual(self.requests, [])
+        self.java_preparation.assert_not_called()
+
+    def test_other_hosts_keep_every_selected_spark_line(self) -> None:
+        self.rows.append(self.distribution("2.3.4", "2.11", "hadoop2.7"))
+        for system, machine in (("Linux", "x86_64"), ("Linux", "aarch64"), ("Darwin", "x86_64")):
+            with self.subTest(system=system, machine=machine), self.host(system, machine), \
+                    contextlib.redirect_stderr(io.StringIO()) as errors:
+                path = prepare(self.dist, self.cache, "2.3", "")
+                self.assertEqual([config.spark_version for config in load_configurations(path)], ["2.3.4"])
+                self.assertNotIn("Skipping", errors.getvalue())
 
     def test_unsafe_archives_are_rejected_without_writing_outside_root(self) -> None:
         cases = [
