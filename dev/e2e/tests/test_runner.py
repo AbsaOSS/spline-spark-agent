@@ -199,8 +199,9 @@ class PreflightTests(unittest.TestCase):
         with patch("run.preflight", side_effect=interrupted_preflight), self.assertRaises(KeyboardInterrupt):
             run_suite(configs, self.root / "results", ["UnionJob"], 7, workers=2)
         self.assertLess(time.monotonic() - started, 30)
+        pid = json.loads((attempt / "process.json").read_text())["pid"]
         with self.assertRaises(ProcessLookupError):
-            os.kill(json.loads((attempt / "process.json").read_text())["pid"], 0)
+            os.kill(pid, 0)
         self.assertFalse((attempt / "process-result.json").exists())
         self.assertFalse(runner.STOPPING.is_set())
         results = json.loads((self.root / "results/results.json").read_text())

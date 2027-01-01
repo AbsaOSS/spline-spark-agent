@@ -58,8 +58,8 @@ RESULTS_FILENAME = "results.json"
 RESERVED_IDS = frozenset({RESULTS_FILENAME, "fixtures", "fixtures.json", "report.docx", "report.json", "report.csv"})
 RUNTIME_PROBE_CLASS = "za.co.absa.spline.e2e.RuntimeProbe"
 POLL_INTERVAL = 0.2
-VERDICT_STYLES = {"FAIL": "red", "BLOCKED": "yellow", "PASS": "green"}  # most severe first
-VERDICT_WORDS = {"FAIL": "FAILED", "BLOCKED": "BLOCKED", "PASS": "PASSED"}
+VERDICT_STYLES = {"FAIL": "red", "BLOCKED": "yellow", "PASS": "green"}  # nosec B105  # most severe first
+VERDICT_WORDS = {"FAIL": "FAILED", "BLOCKED": "BLOCKED", "PASS": "PASSED"}  # nosec B105
 STOPPING = threading.Event()
 JOB_PROCESSORS = 1  # JVM processor cap; it makes the apps' own local[*] a single task thread
 
@@ -349,23 +349,21 @@ class _SuiteBarColumn(BarColumn):
 
 
 class _TotalLastProgress(Progress):
-    """Render the first task, the suite total, below the running configurations and a blank line.
-
-    The total is a table of its own, so its bar starts right after its title instead of under the other bars.
-    """
+    """Render the first task, the suite total, below the running configurations and a blank line."""
 
     def get_renderables(self) -> Iterable[RenderableType]:
         tasks = self.tasks
         yield self.make_tasks_table(tasks[1:])
         if tasks:
             yield Text()
-            yield self.make_tasks_table(tasks[:1])
+            yield self.make_tasks_table(tasks[:1])  # its own table, so its bar starts right after its title
 
 
 class SuiteProgress:
     """Show a bar per running configuration and a total on a terminal; print plain lines elsewhere."""
 
     def __init__(self, configurations: list[Configuration], apps: int) -> None:
+        """Size the display for the configurations and the number of apps that each of them runs."""
         self._interactive = sys.stderr.isatty()
         self._configurations = len(configurations)
         self._id_width = max((len(config.id) for config in configurations), default=0)
@@ -385,11 +383,13 @@ class SuiteProgress:
         self._tasks: dict[str, TaskID] = {}
 
     def __enter__(self) -> "SuiteProgress":
+        """Start the live display on a terminal."""
         if self._interactive:
             self._progress.start()
         return self
 
     def __exit__(self, *exception: object) -> None:
+        """Stop the live display, leaving a blank line after it."""
         if self._interactive:  # a stopped rich display would add a blank line to redirected output
             self._progress.stop()
             self._progress.console.print()

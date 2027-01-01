@@ -143,7 +143,7 @@ def main() -> int:
             str(python), "-m", "unittest", "discover",
             "-s", str(repo / "dev/e2e/tests"), "-v",
         ], cwd=repo)
-    return subprocess.call([str(python), str(repo / "dev/e2e/matrix.py"), *sys.argv[1:]])  # nosec B603
+    return subprocess.call([str(python), str(repo / "dev/e2e/matrix.py"), *sys.argv[1:]])  # nosec B603  # NOSONAR
 
 
 if __name__ == "__main__":

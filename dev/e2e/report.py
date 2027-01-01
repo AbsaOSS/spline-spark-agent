@@ -19,6 +19,7 @@ import shlex
 import zipfile
 from collections import Counter, defaultdict
 from pathlib import Path
+from typing import NamedTuple
 
 from terminal import path_link
 
@@ -166,24 +167,42 @@ def add_code_block(document: object, text: str) -> None:
     paragraph.add_run(text[position:])
 
 
+class Build(NamedTuple):
+    """The agent bundle and the Spark build that a configuration pairs."""
+
+    bundle: str | None
+    spark_version: str | None
+    scala_binary: str | None
+
+
+class KnownConfigurations:
+    """What every configuration ID has stood for in the results read so far."""
+
+    def __init__(self) -> None:
+        """Start with no configuration seen."""
+        self._builds: dict[str, Build] = {}
+        self._identities: dict[str, str] = {}
+
+    def require_same_artifacts(self, config: dict) -> None:
+        """Reject a configuration ID that earlier results used for different artifacts."""
+        config_id = config["id"]
+        build = Build(config.get("bundle"), config.get("spark_version"), config.get("scala_binary"))
+        identity = config.get("identity")  # missing from a configuration that an interrupted run never started
+        same_build = self._builds.setdefault(config_id, build) == build
+        same_identity = not identity or self._identities.setdefault(config_id, identity) == identity
+        if not (same_build and same_identity):
+            raise ValueError(f"Configuration ID reused for different artifacts: {config_id}")
+
+
 def collect_results(roots: list[Path]) -> dict:
+    """Merge results, oldest first, into every configuration's latest record and every app slot's attempts."""
     configurations: dict[str, dict] = {}
-    identities: dict[str, str] = {}
+    known = KnownConfigurations()
     attempts: dict[tuple[str, str], list[dict]] = defaultdict(list)
     for root in roots:
         content = json.loads((root / "results.json").read_text(encoding="utf-8"))
         for config in content["configurations"]:
-            previous = configurations.get(config["id"])
-            identity = ("bundle", "spark_version", "scala_binary")
-            known_identity = identities.get(config["id"])
-            changed_identity = known_identity and config.get("identity") != known_identity
-            if previous and (
-                any(previous.get(key) != config.get(key) for key in identity)
-                or (config.get("identity") and changed_identity)
-            ):
-                raise ValueError(f"Configuration ID reused for different artifacts: {config['id']}")
-            if config.get("identity"):
-                identities[config["id"]] = config["identity"]
+            known.require_same_artifacts(config)
             configurations[config["id"]] = {key: value for key, value in config.items() if key != "slots"}
             for slot in config["slots"]:
                 attempts[(config["id"], slot["app"])].append({**slot, "results_root": str(root)})

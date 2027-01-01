@@ -74,7 +74,8 @@ make e2e SPARK='3.2, 3.4-3.5' SCALA=2.12-2.13
 Edit [`config.toml`](config.toml) to configure SDKMAN JDK identifiers, fully
 qualified Spark job classes, producer/consumer prerequisites, the number of
 parallel Spark provisioning workers, the limit on configurations tested
-concurrently, and Spark/JDK provisioning and job timeouts. Python 3.11+ reads it with the standard-library TOML parser. The
+concurrently, and Spark/JDK provisioning and job timeouts. Python 3.11+ reads
+it with the standard-library TOML parser. The
 harness reads this explicit file regardless of the working directory, without
 loading other configuration files or expanding environment variables.
 Missing or invalid harness settings fail before JDK/Spark provisioning.
@@ -94,7 +95,8 @@ environment setup remains independent of these Spark/JDK settings.
 limit on Spark runtimes downloaded, extracted and verified at once (set to 1
 for sequential Spark provisioning). The actual number is
 one per CPU the process may use, never more than the limit. JDK setup remains
-sequential. In an interactive terminal, `make e2e:init` shows a per-distribution progress bar through
+sequential. In an interactive terminal, `make e2e:init` shows a
+per-distribution progress bar through
 download, extraction and validation; byte progress is shown when the server
 reports the archive size. Before Spark provisioning, each SDKMAN JDK shows an
 activity spinner and elapsed time until installation/reuse and validation
@@ -111,8 +113,8 @@ read. Only a missing or modified runtime falls back to the archive, which is
 hashed against its recorded checksum (`verifying archive`), downloaded again if
 that fails, and then extracted.
 
-`[execution].max_parallelism` must be a positive integer and is the upper limit on
-how many configurations are tested at once. The actual
+`[execution].max_parallelism` must be a positive integer and is the upper limit
+on how many configurations are tested at once. The actual
 number is sized to the host on every run and printed as
 `Test parallelism level` before the jobs start, below the detected host
 capacity: one configuration per two CPUs
@@ -121,7 +123,8 @@ per 2 GiB of memory (available memory on Linux, half the physical memory
 elsewhere, reduced by a container memory limit), never more than the limit and
 never fewer than one. Each running job has a one-processor JVM cap and a 1 GiB
 driver heap, yet keeps about two cores busy (JIT and GC threads work beside the
-single task thread), which is where those figures come from. Set the limit to 1 for a
+single task thread), which is where those figures come from.
+Set the limit to 1 for a
 fully serial run. Jobs of one configuration always run one after another. The
 runner's `--workers` option sets the number directly, bypassing host sizing.
 In an interactive terminal, a matrix run
@@ -232,8 +235,8 @@ timeout blocks its dependent app. A lineage-only failure still fails the
 producer's slot, but does not by itself block its consumer if the producer
 process succeeded.
 Independent apps/configurations continue after failures. A watchdog stops any
-process that exceeds the configured `job` timeout. Ctrl-C terminates every running owned
-process group; unfinished slots stay recorded as not executed.
+process that exceeds the configured `job` timeout. Ctrl-C terminates every
+running owned process group; unfinished slots stay recorded as not executed.
 There is no destructive reset, in-place retry or result overwrite.
 
 The underlying runner exits with `0` when selected slots passed core checks
@@ -292,7 +295,8 @@ byte-identical graphs.
 
 ## Isolation and dependency policy
 
-Configurations run concurrently, up to `[execution].max_parallelism` at a time; jobs
+Configurations run concurrently,
+up to `[execution].max_parallelism` at a time; jobs
 within a configuration run serially. Each job has an allowlisted environment,
 isolated HOME, Spark/Hadoop configuration, JVM temp/warehouse/local directories
 and working directory, loopback driver networking on ephemeral ports, no UI and
