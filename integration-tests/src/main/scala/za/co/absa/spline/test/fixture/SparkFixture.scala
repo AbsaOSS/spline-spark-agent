@@ -75,6 +75,8 @@ object SparkFixture {
       .master("local")
       .config("spark.driver.host", "localhost")
       .config("spark.ui.enabled", "false")
+      .config("spark.sql.shuffle.partitions", "1")
+      .config("spark.databricks.delta.snapshotPartitions", "1")
       .config("spark.sql.warehouse.dir", warehouseDir)
       .config("javax.jdo.option.ConnectionURL", s"jdbc:derby:$metastoreDir/metastore_db;create=true")
   }
