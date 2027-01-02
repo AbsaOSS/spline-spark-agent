@@ -40,7 +40,7 @@ class DeltaDSV2Spec extends AsyncFlatSpec
   with SplineFixture
   with SparkDatabaseFixture {
 
-  override protected def customizeSuiteWideSparkSession(builder: SparkSession.Builder): SparkSession.Builder =
+  override protected def customizeSessionBuilder(builder: SparkSession.Builder): SparkSession.Builder =
     builder
       .enableHiveSupport
       .config("hive.exec.dynamic.partition", "true")

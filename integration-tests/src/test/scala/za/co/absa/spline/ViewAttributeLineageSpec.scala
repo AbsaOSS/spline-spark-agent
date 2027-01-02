@@ -35,7 +35,7 @@ class ViewAttributeLineageSpec
     with SparkDatabaseFixture
     with SplineFixture {
 
-  override protected def customizeSuiteWideSparkSession(builder: SparkSession.Builder): SparkSession.Builder =
+  override protected def customizeSessionBuilder(builder: SparkSession.Builder): SparkSession.Builder =
     builder.enableHiveSupport()
 
   it should "trace attribute dependencies through persistent view" in

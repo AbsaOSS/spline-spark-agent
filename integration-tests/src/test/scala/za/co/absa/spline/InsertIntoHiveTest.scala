@@ -35,7 +35,7 @@ class InsertIntoHiveTest
     with SparkDatabaseFixture
     with SplineFixture {
 
-  override protected def customizeSuiteWideSparkSession(builder: SparkSession.Builder): SparkSession.Builder =
+  override protected def customizeSessionBuilder(builder: SparkSession.Builder): SparkSession.Builder =
     builder.enableHiveSupport()
 
   "InsertInto" should "produce lineage when inserting into Hive table" in

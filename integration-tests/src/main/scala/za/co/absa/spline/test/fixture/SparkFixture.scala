@@ -72,12 +72,12 @@ object SparkFixture {
   trait SuiteWideSparkSession extends BeforeAndAfterAll {
     this: AsyncTestSuite =>
 
-    protected def customizeSuiteWideSparkSession(builder: SparkSession.Builder): SparkSession.Builder
+    protected def customizeSessionBuilder(builder: SparkSession.Builder): SparkSession.Builder
 
     override protected def beforeAll(): Unit = {
       super.beforeAll()
       haltSparkAndCleanup()
-      customizeSuiteWideSparkSession(sessionBuilder()).getOrCreate()
+      customizeSessionBuilder(sessionBuilder()).getOrCreate()
     }
 
     override protected def afterAll(): Unit =

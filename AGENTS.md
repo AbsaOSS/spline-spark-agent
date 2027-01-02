@@ -42,6 +42,11 @@ as [dev/e2e/AGENTS.md](dev/e2e/AGENTS.md).
   itself to a human reader. Add a comment only when it is absolutely
   necessary. (Maintainer review)
 
+## Scala
+
+- Name a method without repeating the name of the object, class or trait
+  that defines it. (Codacy ScalaMeta Pro `Custom_Scala_ProhibitObjectName`)
+
 ## Python
 
 - Give each function one job. When its branches and loops start to nest,

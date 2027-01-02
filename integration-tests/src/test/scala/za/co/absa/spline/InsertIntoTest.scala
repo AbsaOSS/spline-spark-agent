@@ -32,7 +32,7 @@ class InsertIntoTest extends AsyncFlatSpec
   with SplineFixture
   with SparkDatabaseFixture {
 
-  override protected def customizeSuiteWideSparkSession(builder: SparkSession.Builder): SparkSession.Builder =
+  override protected def customizeSessionBuilder(builder: SparkSession.Builder): SparkSession.Builder =
     builder.enableHiveSupport()
 
   "InsertInto" should "not fail when inserting to partitioned table created as Spark tables" in
