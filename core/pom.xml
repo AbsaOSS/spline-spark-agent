@@ -31,8 +31,8 @@
     </parent>
 
     <properties>
-        <timestamp>${maven.build.timestamp}</timestamp>
-        <maven.build.timestamp.format>yyyy-MM-dd'T'HH:mm:ssX</maven.build.timestamp.format>
+        <git.commit.id.abbrev>unknown</git.commit.id.abbrev>
+        <git.commit.time>unknown</git.commit.time>
 
         <!--
             The Core module is compiled against Spark 2.4 (see the `scala-2.13` profile below for Scala 2.13).
@@ -178,22 +178,25 @@
         </resources>
         <plugins>
             <plugin>
-                <groupId>org.codehaus.mojo</groupId>
-                <artifactId>buildnumber-maven-plugin</artifactId>
-                <version>1.4</version>
+                <groupId>io.github.git-commit-id</groupId>
+                <artifactId>git-commit-id-maven-plugin</artifactId>
+                <version>4.9.9</version> <!-- 5.0.0+ requires Java 11 -->
                 <executions>
                     <execution>
                         <phase>generate-resources</phase>
                         <goals>
-                            <goal>create</goal>
+                            <goal>revision</goal>
                         </goals>
                     </execution>
                 </executions>
                 <configuration>
-                    <scmConnectionUrl>scm:git:</scmConnectionUrl>
-                    <revisionOnScmFailure>unknown</revisionOnScmFailure>
-                    <timestampFormat>{0,date,${maven.build.timestamp.format}}</timestampFormat>
-                    <shortRevisionLength>7</shortRevisionLength>
+                    <failOnNoGitDirectory>false</failOnNoGitDirectory>
+                    <includeOnlyProperties>
+                        <includeOnlyProperty>^git\.commit\.id\.abbrev$</includeOnlyProperty>
+                        <includeOnlyProperty>^git\.commit\.time$</includeOnlyProperty>
+                    </includeOnlyProperties>
+                    <dateFormat>yyyy-MM-dd'T'HH:mm:ssX</dateFormat>
+                    <dateFormatTimeZone>UTC</dateFormatTimeZone>
                 </configuration>
             </plugin>
             <plugin>

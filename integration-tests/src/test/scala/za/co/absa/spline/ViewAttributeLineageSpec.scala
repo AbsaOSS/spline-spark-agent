@@ -15,6 +15,7 @@
  */
 package za.co.absa.spline
 
+import org.apache.spark.sql.SparkSession
 import org.scalatest.OneInstancePerTest
 import org.scalatest.flatspec.AsyncFlatSpec
 import org.scalatest.matchers.should.Matchers
@@ -30,11 +31,15 @@ class ViewAttributeLineageSpec
     with OneInstancePerTest
     with Matchers
     with SparkFixture
+    with SparkFixture.SuiteWideSparkSession
     with SparkDatabaseFixture
     with SplineFixture {
 
+  override protected def customizeSessionBuilder(builder: SparkSession.Builder): SparkSession.Builder =
+    builder.enableHiveSupport()
+
   it should "trace attribute dependencies through persistent view" in
-    withIsolatedSparkSession(_.enableHiveSupport()) { implicit spark =>
+    withNewSparkSession { implicit spark =>
       withLineageTracking { captor =>
         val databaseName = s"unitTestDatabase_${this.getClass.getSimpleName}"
         withDatabase(databaseName,
@@ -71,7 +76,7 @@ class ViewAttributeLineageSpec
     }
 
   it should "trace attribute dependencies through global temp view" in
-    withIsolatedSparkSession(_.enableHiveSupport()) { implicit spark =>
+    withNewSparkSession { implicit spark =>
       withLineageTracking { captor =>
         val databaseName = s"unitTestDatabase_${this.getClass.getSimpleName}"
         withDatabase(databaseName,
@@ -104,7 +109,7 @@ class ViewAttributeLineageSpec
     }
 
   it should "trace attribute dependencies through local temp view" in
-    withIsolatedSparkSession(_.enableHiveSupport()) { implicit spark =>
+    withNewSparkSession { implicit spark =>
       withLineageTracking { captor =>
         val databaseName = s"unitTestDatabase_${this.getClass.getSimpleName}"
         withDatabase(databaseName,
@@ -137,7 +142,7 @@ class ViewAttributeLineageSpec
     }
 
   it should "handle read as a view child" in
-    withIsolatedSparkSession(_.enableHiveSupport()) { implicit spark =>
+    withNewSparkSession { implicit spark =>
       withLineageTracking { captor =>
         for {
           (plan, _) <- captor.lineageOf {

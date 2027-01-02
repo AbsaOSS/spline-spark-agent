@@ -54,6 +54,7 @@ class SparkLineageInitializerSpec
   before {
     sys.props.put(ConfProperty.RootLineageDispatcher, TestLineageDispatcherName)
     sys.props.put(ConfProperty.dispatcherClassName(TestLineageDispatcherName), classOf[MockLineageDispatcher].getName)
+    sys.props.put(ConfProperty.ScanClasspath, false.toString)
     MockLineageDispatcher.reset()
   }
 
