@@ -319,6 +319,7 @@
                         <exclude>**/*.txt</exclude>
                         <exclude>.editorconfig</exclude>
                         <exclude>.sdkmanrc</exclude>
+                        <exclude>.mvn/jvm.config</exclude>
                     </excludes>
                 </configuration>
             </plugin>
