@@ -354,6 +354,11 @@
             <plugin>
                 <groupId>com.github.cerveada</groupId>
                 <artifactId>scalatest-maven-plugin</artifactId>
+                <configuration>
+                    <systemProperties>
+                        <com.datastax.driver.FORCE_NIO>true</com.datastax.driver.FORCE_NIO>
+                    </systemProperties>
+                </configuration>
             </plugin>
             <plugin>
                 <groupId>org.apache.rat</groupId>
