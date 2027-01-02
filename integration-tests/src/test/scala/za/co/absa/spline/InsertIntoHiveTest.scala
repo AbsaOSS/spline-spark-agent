@@ -15,7 +15,7 @@
  */
 package za.co.absa.spline
 
-import org.apache.spark.sql.SaveMode
+import org.apache.spark.sql.{SaveMode, SparkSession}
 import org.apache.spark.sql.SaveMode._
 import org.apache.spark.sql.functions._
 import org.scalatest.OneInstancePerTest
@@ -31,11 +31,15 @@ class InsertIntoHiveTest
     with OneInstancePerTest
     with Matchers
     with SparkFixture
+    with SparkFixture.SuiteWideSparkSession
     with SparkDatabaseFixture
     with SplineFixture {
 
+  override protected def customizeSuiteWideSparkSession(builder: SparkSession.Builder): SparkSession.Builder =
+    builder.enableHiveSupport()
+
   "InsertInto" should "produce lineage when inserting into Hive table" in
-    withIsolatedSparkSession(_.enableHiveSupport()) { implicit spark =>
+    withNewSparkSession { implicit spark =>
       withLineageTracking { captor =>
         val databaseName = s"unitTestDatabase_${this.getClass.getSimpleName}"
         withDatabase(databaseName,
@@ -67,7 +71,7 @@ class InsertIntoHiveTest
     }
 
   "CsvSerdeTable" should "Produce CatalogTable params" in
-    withIsolatedSparkSession(_.enableHiveSupport()) { implicit spark =>
+    withNewSparkSession { implicit spark =>
       withLineageTracking { captor =>
         withDatabase("test",
           (
@@ -104,7 +108,7 @@ class InsertIntoHiveTest
     }
 
   "ParquetSerdeTable" should "Produce CatalogTable params" in
-    withIsolatedSparkSession(_.enableHiveSupport()) { implicit spark =>
+    withNewSparkSession { implicit spark =>
       withLineageTracking { captor =>
         withDatabase("test",
           (
@@ -139,7 +143,7 @@ class InsertIntoHiveTest
     }
 
   "OrcSerdeTable" should "Produce CatalogTable params" in
-    withIsolatedSparkSession(_.enableHiveSupport()) { implicit spark =>
+    withNewSparkSession { implicit spark =>
       withLineageTracking { captor =>
         withDatabase("test",
           (

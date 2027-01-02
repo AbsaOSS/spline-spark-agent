@@ -18,6 +18,7 @@
 package za.co.absa.spline
 
 import org.apache.spark.SPARK_VERSION
+import org.apache.spark.sql.SparkSession
 import org.apache.spark.sql.catalyst.expressions.Literal
 import org.scalatest.OptionValues._
 import org.scalatest.flatspec.AsyncFlatSpec
@@ -35,16 +36,21 @@ import za.co.absa.spline.test.fixture.{SparkDatabaseFixture, SparkFixture}
 class DeltaDSV2Spec extends AsyncFlatSpec
   with Matchers
   with SparkFixture
+  with SparkFixture.SuiteWideSparkSession
   with SplineFixture
   with SparkDatabaseFixture {
 
-  it should "support AppendData V2 command" taggedAs
-    ignoreIf(ver"$SPARK_VERSION" < ver"3.0.0") in
-    withIsolatedSparkSession(_
+  override protected def customizeSuiteWideSparkSession(builder: SparkSession.Builder): SparkSession.Builder =
+    builder
       .enableHiveSupport
+      .config("hive.exec.dynamic.partition", "true")
+      .config("hive.exec.dynamic.partition.mode", "nonstrict")
       .config("spark.sql.extensions", "io.delta.sql.DeltaSparkSessionExtension")
       .config("spark.sql.catalog.spark_catalog", "org.apache.spark.sql.delta.catalog.DeltaCatalog")
-    ) { implicit spark =>
+
+  it should "support AppendData V2 command" taggedAs
+    ignoreIf(ver"$SPARK_VERSION" < ver"3.0.0") in
+    withNewSparkSession { implicit spark =>
       withLineageTracking { lineageCaptor =>
         withDatabase("testDB") {
           val testData = {
@@ -69,11 +75,7 @@ class DeltaDSV2Spec extends AsyncFlatSpec
 
   it should "support OverwriteByExpression V2 command without deleteExpression" taggedAs
     ignoreIf(ver"$SPARK_VERSION" < ver"3.0.0") in
-    withIsolatedSparkSession(_
-      .enableHiveSupport
-      .config("spark.sql.extensions", "io.delta.sql.DeltaSparkSessionExtension")
-      .config("spark.sql.catalog.spark_catalog", "org.apache.spark.sql.delta.catalog.DeltaCatalog")
-    ) { implicit spark =>
+    withNewSparkSession { implicit spark =>
       withLineageTracking { lineageCaptor =>
         withDatabase("testDB") {
           val testData = {
@@ -101,11 +103,7 @@ class DeltaDSV2Spec extends AsyncFlatSpec
 
   it should "support OverwriteByExpression V2 command with deleteExpression" taggedAs
     ignoreIf(ver"$SPARK_VERSION" < ver"3.0.0") in
-    withIsolatedSparkSession(_
-      .enableHiveSupport
-      .config("spark.sql.extensions", "io.delta.sql.DeltaSparkSessionExtension")
-      .config("spark.sql.catalog.spark_catalog", "org.apache.spark.sql.delta.catalog.DeltaCatalog")
-    ) { implicit spark =>
+    withNewSparkSession { implicit spark =>
       withLineageTracking { lineageCaptor =>
         withDatabase("testDB") {
           val testData = {
@@ -141,13 +139,7 @@ class DeltaDSV2Spec extends AsyncFlatSpec
    */
   it should "support OverwritePartitionsDynamic V2 command" taggedAs
     ignoreIf(ver"$SPARK_VERSION" < ver"3.0.0") in
-    withIsolatedSparkSession(_
-      .enableHiveSupport
-      .config("hive.exec.dynamic.partition", "true")
-      .config("hive.exec.dynamic.partition.mode", "nonstrict")
-      .config("spark.sql.extensions", "io.delta.sql.DeltaSparkSessionExtension")
-      .config("spark.sql.catalog.spark_catalog", "org.apache.spark.sql.delta.catalog.DeltaCatalog")
-    ) { implicit spark =>
+    withNewSparkSession { implicit spark =>
       withLineageTracking { lineageCaptor =>
         withDatabase("testDB") {
           val testData = {
@@ -177,11 +169,7 @@ class DeltaDSV2Spec extends AsyncFlatSpec
 
   it should "support CreateTableAsSelect V2 command" taggedAs
     ignoreIf(ver"$SPARK_VERSION" < ver"3.0.0") in
-    withIsolatedSparkSession(_
-      .enableHiveSupport
-      .config("spark.sql.extensions", "io.delta.sql.DeltaSparkSessionExtension")
-      .config("spark.sql.catalog.spark_catalog", "org.apache.spark.sql.delta.catalog.DeltaCatalog")
-    ) { implicit spark =>
+    withNewSparkSession { implicit spark =>
       withLineageTracking { lineageCaptor =>
         withDatabase("testDB") {
           val testData = {
@@ -205,11 +193,7 @@ class DeltaDSV2Spec extends AsyncFlatSpec
 
   it should "support ReplaceTableAsSelect V2 command" taggedAs
     ignoreIf(ver"$SPARK_VERSION" < ver"3.0.0") in
-    withIsolatedSparkSession(_
-      .enableHiveSupport
-      .config("spark.sql.extensions", "io.delta.sql.DeltaSparkSessionExtension")
-      .config("spark.sql.catalog.spark_catalog", "org.apache.spark.sql.delta.catalog.DeltaCatalog")
-    ) { implicit spark =>
+    withNewSparkSession { implicit spark =>
       withLineageTracking { lineageCaptor =>
         withDatabase("testDB") {
           val testData = {
@@ -234,11 +218,7 @@ class DeltaDSV2Spec extends AsyncFlatSpec
 
   it should "support DELETE table command" taggedAs
     ignoreIf(ver"$SPARK_VERSION" < ver"3.0.0") in
-    withIsolatedSparkSession(_
-      .enableHiveSupport
-      .config("spark.sql.extensions", "io.delta.sql.DeltaSparkSessionExtension")
-      .config("spark.sql.catalog.spark_catalog", "org.apache.spark.sql.delta.catalog.DeltaCatalog")
-    ) { implicit spark =>
+    withNewSparkSession { implicit spark =>
       withLineageTracking { lineageCaptor =>
         withDatabase("testDB") {
           val testData = {
@@ -267,11 +247,7 @@ class DeltaDSV2Spec extends AsyncFlatSpec
 
   it should "support UPDATE table command" taggedAs
     ignoreIf(ver"$SPARK_VERSION" < ver"3.0.0") in
-    withIsolatedSparkSession(_
-      .enableHiveSupport
-      .config("spark.sql.extensions", "io.delta.sql.DeltaSparkSessionExtension")
-      .config("spark.sql.catalog.spark_catalog", "org.apache.spark.sql.delta.catalog.DeltaCatalog")
-    ) { implicit spark =>
+    withNewSparkSession { implicit spark =>
       withLineageTracking { lineageCaptor =>
         withDatabase("testDB") {
           val testData = {
@@ -301,11 +277,7 @@ class DeltaDSV2Spec extends AsyncFlatSpec
 
   it should "support MERGE INTO table command" taggedAs
     ignoreIf(ver"$SPARK_VERSION" < ver"3.0.0") in
-    withIsolatedSparkSession(_
-      .enableHiveSupport
-      .config("spark.sql.extensions", "io.delta.sql.DeltaSparkSessionExtension")
-      .config("spark.sql.catalog.spark_catalog", "org.apache.spark.sql.delta.catalog.DeltaCatalog")
-    ) { implicit spark =>
+    withNewSparkSession { implicit spark =>
       withLineageTracking { lineageCaptor =>
         withDatabase("testDB") {
           for {

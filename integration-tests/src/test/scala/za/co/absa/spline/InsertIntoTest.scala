@@ -15,7 +15,7 @@
  */
 package za.co.absa.spline
 
-import org.apache.spark.sql.SaveMode
+import org.apache.spark.sql.{SaveMode, SparkSession}
 import org.apache.spark.sql.functions._
 import org.scalatest.OneInstancePerTest
 import org.scalatest.flatspec.AsyncFlatSpec
@@ -28,11 +28,15 @@ class InsertIntoTest extends AsyncFlatSpec
   with OneInstancePerTest
   with Matchers
   with SparkFixture
+  with SparkFixture.SuiteWideSparkSession
   with SplineFixture
   with SparkDatabaseFixture {
 
+  override protected def customizeSuiteWideSparkSession(builder: SparkSession.Builder): SparkSession.Builder =
+    builder.enableHiveSupport()
+
   "InsertInto" should "not fail when inserting to partitioned table created as Spark tables" in
-    withIsolatedSparkSession(_.enableHiveSupport()) { implicit spark =>
+    withNewSparkSession { implicit spark =>
       withLineageTracking { captor =>
         withDatabase("test",
           ("path_archive", "(x STRING, ymd INT) USING JSON PARTITIONED BY (ymd)",
@@ -58,7 +62,7 @@ class InsertIntoTest extends AsyncFlatSpec
     }
 
   "ParquetTable" should "Produce CatalogTable params" in
-    withIsolatedSparkSession(_.enableHiveSupport()) { implicit spark =>
+    withNewSparkSession { implicit spark =>
       withLineageTracking { captor =>
         withDatabase("test",
           ("path_archive", "(x STRING, ymd INT) USING PARQUET PARTITIONED BY (ymd)",
@@ -89,7 +93,7 @@ class InsertIntoTest extends AsyncFlatSpec
     }
 
   "CsvTable" should "Produce CatalogTable params" in
-    withIsolatedSparkSession(_.enableHiveSupport()) { implicit spark =>
+    withNewSparkSession { implicit spark =>
       withLineageTracking { captor =>
         withDatabase("test",
           ("path_archive", "(x STRING, ymd INT) USING CSV PARTITIONED BY (ymd)",
@@ -120,7 +124,7 @@ class InsertIntoTest extends AsyncFlatSpec
     }
 
   "JsonTable" should "Produce CatalogTable params" in
-    withIsolatedSparkSession(_.enableHiveSupport()) { implicit spark =>
+    withNewSparkSession { implicit spark =>
       withLineageTracking { captor =>
         withDatabase("test",
           ("path_archive", "(x STRING, ymd INT) USING JSON PARTITIONED BY (ymd)",
@@ -152,7 +156,7 @@ class InsertIntoTest extends AsyncFlatSpec
     }
 
   "ORCTable" should "Produce CatalogTable params" in
-    withIsolatedSparkSession(_.enableHiveSupport()) { implicit spark =>
+    withNewSparkSession { implicit spark =>
       withLineageTracking { captor =>
         withDatabase("test",
           ("path_archive", "(x STRING, ymd INT) USING ORC PARTITIONED BY (ymd)",

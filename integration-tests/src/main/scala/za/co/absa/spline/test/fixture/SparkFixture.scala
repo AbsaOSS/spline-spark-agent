@@ -17,7 +17,7 @@
 package za.co.absa.spline.test.fixture
 
 import org.apache.spark.sql.SparkSession
-import org.scalatest.AsyncTestSuite
+import org.scalatest.{AsyncTestSuite, BeforeAndAfterAll}
 import za.co.absa.spline.commons.io.TempDirectory
 import za.co.absa.spline.test.fixture.SparkFixture._
 
@@ -68,6 +68,23 @@ trait SparkFixture {
 }
 
 object SparkFixture {
+
+  trait SuiteWideSparkSession extends BeforeAndAfterAll {
+    this: AsyncTestSuite =>
+
+    protected def customizeSuiteWideSparkSession(builder: SparkSession.Builder): SparkSession.Builder
+
+    override protected def beforeAll(): Unit = {
+      super.beforeAll()
+      haltSparkAndCleanup()
+      customizeSuiteWideSparkSession(sessionBuilder()).getOrCreate()
+    }
+
+    override protected def afterAll(): Unit =
+      try haltSparkAndCleanup()
+      finally super.afterAll()
+  }
+
   private def sessionBuilder(): SparkSession.Builder = {
     val warehouseDir: String = TempDirectory("SparkFixture_", ".warehouse", pathOnly = true).deleteOnExit().asString
     val metastoreDir: String = TempDirectory("SparkFixture_", ".metastore", pathOnly = true).deleteOnExit().asString
