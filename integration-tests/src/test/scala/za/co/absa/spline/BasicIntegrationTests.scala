@@ -21,6 +21,7 @@ import org.apache.spark.sql.Row
 import org.apache.spark.sql.SaveMode._
 import org.apache.spark.sql.functions._
 import org.apache.spark.sql.types.{IntegerType, StructField, StructType}
+import org.scalatest.OptionValues._
 import org.scalatest.flatspec.AsyncFlatSpec
 import org.scalatest.matchers.should.Matchers
 import za.co.absa.spline.commons.io.TempDirectory
@@ -136,13 +137,13 @@ class BasicIntegrationTests extends AsyncFlatSpec
           println("yield")
 
           val writePlan = writeLineages
-            .map(_._1)
+            .map { case (plan, _) => plan }
             .find(_.operations.write.name == "CreateDataSourceTableAsSelectCommand")
-            .get
+            .value
           val readPlan = readLineages
-            .map(_._1)
+            .map { case (plan, _) => plan }
             .find(_.operations.write.name == "CreateDataSourceTableAsSelectCommand")
-            .get
+            .value
 
           val writeUri = writePlan.operations.write.outputSource
           val readUri = readPlan.operations.reads.head.inputSources.head

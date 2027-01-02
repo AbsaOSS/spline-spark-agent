@@ -32,18 +32,18 @@ class PluginDiscoverySpec extends AsyncFlatSpec
 
   it should "load an unregistered plugin when the classpath scan is enabled" in
     withNewSparkSession { implicit spark =>
-      val countBefore = UnregisteredPlugin.instanceCount.get
+      val countBefore = UnregisteredPlugin.instanceCount.intValue
       withLineageTracking(
-        testBody = _ => UnregisteredPlugin.instanceCount.get shouldBe countBefore + 1,
+        testBody = _ => UnregisteredPlugin.instanceCount.intValue shouldBe countBefore + 1,
         builderCustomizer = _.scanClasspath(true)
       )
     }
 
   it should "not load an unregistered plugin when the classpath scan is disabled" in
     withNewSparkSession { implicit spark =>
-      val countBefore = UnregisteredPlugin.instanceCount.get
+      val countBefore = UnregisteredPlugin.instanceCount.intValue
       withLineageTracking { _ =>
-        UnregisteredPlugin.instanceCount.get shouldBe countBefore
+        UnregisteredPlugin.instanceCount.intValue shouldBe countBefore
       }
     }
 }

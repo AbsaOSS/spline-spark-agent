@@ -21,6 +21,7 @@ import org.apache.spark.SPARK_VERSION
 import org.apache.spark.sql.SaveMode
 import org.scalatest.Inside._
 import org.scalatest.OneInstancePerTest
+import org.scalatest.OptionValues._
 import org.scalatest.flatspec.AsyncFlatSpec
 import org.scalatest.matchers.should.Matchers
 import org.scalatestplus.mockito.MockitoSugar
@@ -385,9 +386,9 @@ class LineageHarvesterSpec extends AsyncFlatSpec
             }
           } yield {
             val plan = lineages
-              .map(_._1)
+              .map { case (executionPlan, _) => executionPlan }
               .find(_.operations.write.name == "CreateHiveTableAsSelectCommand")
-              .get
+              .value
 
             val writeOperation = plan.operations.write
             writeOperation.id shouldEqual "op-0"

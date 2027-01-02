@@ -81,6 +81,16 @@ as [dev/e2e/AGENTS.md](dev/e2e/AGENTS.md).
   the environment, and `no_color=False` on a Rich console. It must pass
   whatever `TERM` and `NO_COLOR` the caller has set. (CodeRabbit review)
 
+## Scala
+
+- Never call `get` on an `Option`. In a test, read it with `value` from
+  ScalaTest's `OptionValues`, which fails the test when the option is
+  empty; elsewhere, handle the empty case.
+  (Codacy ScalaMeta Pro `Custom_Scala_GetCalls`)
+- Name the elements of a tuple in a pattern, such as `case (plan, _)`,
+  instead of reading them by position with `_1`.
+  (Codacy ScalaMeta Pro `Custom_Scala_NameResultsAndParameters`)
+
 ## Markdown
 
 - Wrap lines to the length that markdownlint allows; the existing documents
@@ -102,6 +112,10 @@ tool that reports it:
 Each tool ignores the other's marker. A line that both report carries both
 markers in one comment, Bandit's first.
 
+Codacy ScalaMeta Pro reads no marker. Write the line another way that its
+rule does not match and that behaves the same. Never ignore a finding in
+the web interface of a tool.
+
 These findings have been false positives here:
 
 - A `subprocess` call that passes its arguments as a list, without a shell.
@@ -110,3 +124,6 @@ These findings have been false positives here:
   `PASS` used as a dictionary key. (Bandit `B105`)
 - A launcher that forwards its own command-line arguments to a child process
   as a list. (SonarCloud `pythonsecurity:S8705`)
+- A `get` call on a type that is not an `Option`, such as `AtomicInteger`,
+  which has `intValue` for the same result.
+  (Codacy ScalaMeta Pro `Custom_Scala_GetCalls`)
