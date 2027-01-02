@@ -42,11 +42,6 @@ as [dev/e2e/AGENTS.md](dev/e2e/AGENTS.md).
   itself to a human reader. Add a comment only when it is absolutely
   necessary. (Maintainer review)
 
-## Scala
-
-- Name a method without repeating the name of the object, class or trait
-  that defines it. (Codacy ScalaMeta Pro `Custom_Scala_ProhibitObjectName`)
-
 ## Python
 
 - Give each function one job. When its branches and loops start to nest,
@@ -95,6 +90,8 @@ as [dev/e2e/AGENTS.md](dev/e2e/AGENTS.md).
 - Name the elements of a tuple in a pattern, such as `case (plan, _)`,
   instead of reading them by position with `_1`.
   (Codacy ScalaMeta Pro `Custom_Scala_NameResultsAndParameters`)
+- Name a method without repeating the name of the object, class or trait
+  that defines it. (Codacy ScalaMeta Pro `Custom_Scala_ProhibitObjectName`)
 
 ## Markdown
 
@@ -103,6 +100,9 @@ as [dev/e2e/AGENTS.md](dev/e2e/AGENTS.md).
 - Start a new document the way this one starts: the licence comment, then
   the comment that switches off the heading-structure rule.
   (Codacy markdownlint `MD043`)
+- Give every heading in a document its own text. Before adding a section,
+  check whether the document already has one with that name, and add to it.
+  (Codacy markdownlint `MD024`)
 
 ## False positives
 
